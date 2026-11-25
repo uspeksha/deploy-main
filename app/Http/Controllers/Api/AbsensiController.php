@@ -63,7 +63,7 @@ class AbsensiController extends Controller
                 ], 403);
             }
 
-            if ($request->status === 'hadir') {
+            if ($request->status === 'hadir' && $geofence->isEnforcedFor($user)) {
                 $geofenceConfig = $geofence->configurationFor($user);
                 $distance = $geofence->distanceFromWorkplace(
                     $user,
@@ -266,23 +266,25 @@ class AbsensiController extends Controller
                 ], 403);
             }
 
-            $geofenceConfig = $geofence->configurationFor($user);
-            $distance = $geofence->distanceFromWorkplace(
-                $user,
-                (float) $request->input('lat'),
-                (float) $request->input('lng'),
-            );
+            if ($geofence->isEnforcedFor($user)) {
+                $geofenceConfig = $geofence->configurationFor($user);
+                $distance = $geofence->distanceFromWorkplace(
+                    $user,
+                    (float) $request->input('lat'),
+                    (float) $request->input('lng'),
+                );
 
-            if (! $geofence->measurementIsWithinRadius(
-                $distance,
-                (float) ($request->input('accuracy_meters') ?? 0),
-                $geofenceConfig['radius_meters'],
-            )) {
-                return response()->json([
-                    'message' => 'Absen pulang ditolak. Anda berada di luar area lokasi kerja yang diizinkan.',
-                    'distance_meters' => (int) round($distance),
-                    'allowed_radius_meters' => (int) $geofenceConfig['radius_meters'],
-                ], 403);
+                if (! $geofence->measurementIsWithinRadius(
+                    $distance,
+                    (float) ($request->input('accuracy_meters') ?? 0),
+                    $geofenceConfig['radius_meters'],
+                )) {
+                    return response()->json([
+                        'message' => 'Absen pulang ditolak. Anda berada di luar area lokasi kerja yang diizinkan.',
+                        'distance_meters' => (int) round($distance),
+                        'allowed_radius_meters' => (int) $geofenceConfig['radius_meters'],
+                    ], 403);
+                }
             }
 
             $today = Carbon::today();
@@ -547,22 +549,56 @@ class AbsensiController extends Controller
     public function absenIzin(Request $request)
     {
         $user = Auth::user();
-        $submissionType = $request->catatan_admin ?? null;
+        $submissionType = $request->input('submission_type') ?? $request->catatan_admin ?? null;
 
         if ($user->employment_type === 'organik') {
+            $user->synchronizeAnnualLeaveBalance();
 
             $validCutiTypes = [
                 'cuti_tahunan', 'cuti_melahirkan', 'cuti_keguguran',
                 'cuti_haji', 'cuti_umroh', 'cuti_menikah', 'cuti_khitanan',
                 'cuti_baptis', 'cuti_meninggal', 'change_off', 'unpaid_leave',
-                'izin_pulang_cepat',
+                'izin_pulang_cepat', 'izin_biasa',
             ];
             if (! $submissionType || ! in_array($submissionType, $validCutiTypes)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Karyawan organik tidak bisa mengajukan izin biasa. Gunakan fitur Cuti untuk pengajuan izin.',
+                    'message' => 'Jenis pengajuan izin tidak valid.',
                 ], 422);
             }
+        }
+
+        return $this->handlePengajuanIzinSakit($request, 'izin');
+    }
+
+    public function absenCuti(Request $request)
+    {
+        $leaveTypes = [
+            'cuti_tahunan', 'cuti_melahirkan', 'cuti_keguguran',
+            'cuti_haji', 'cuti_umroh', 'cuti_menikah', 'cuti_khitanan',
+            'cuti_baptis', 'cuti_meninggal', 'change_off', 'unpaid_leave',
+        ];
+        $submissionType = $request->input('submission_type') ?? $request->catatan_admin ?? null;
+
+        if (Auth::user()->employment_type !== 'organik') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan cuti hanya tersedia untuk karyawan Organik.',
+            ], 422);
+        }
+
+        if (! in_array($submissionType, $leaveTypes, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Jenis pengajuan cuti tidak valid.',
+            ], 422);
+        }
+
+        if ($request->input('status', 'izin') !== 'izin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan cuti harus menggunakan status izin.',
+            ], 422);
         }
 
         return $this->handlePengajuanIzinSakit($request, 'izin');
@@ -585,7 +621,7 @@ class AbsensiController extends Controller
     {
         DB::beginTransaction();
         try {
-            $isHalfDayRequest = $request->input('catatan_admin') === 'izin_pulang_cepat';
+            $isHalfDayRequest = ($request->input('submission_type') ?? $request->input('catatan_admin')) === 'izin_pulang_cepat';
             $request->validate([
                 'file_bukti' => 'required|file|mimes:jpg,jpeg,png,pdf|max:2048',
                 'keterangan_izin_sakit' => 'required|string|max:500',
@@ -593,6 +629,7 @@ class AbsensiController extends Controller
                 'start_date' => 'nullable|date|after_or_equal:today',
                 'end_date' => 'nullable|date|after_or_equal:start_date',
                 'catatan_admin' => 'nullable|string|max:255',
+                'submission_type' => 'nullable|in:izin_biasa,cuti_tahunan,cuti_melahirkan,cuti_keguguran,cuti_haji,cuti_umroh,cuti_menikah,cuti_khitanan,cuti_baptis,cuti_meninggal,change_off,unpaid_leave,izin_pulang_cepat',
                 'jam_pulang_rencana' => [
                     $isHalfDayRequest ? 'required' : 'nullable',
                     'date_format:H:i',
@@ -601,7 +638,7 @@ class AbsensiController extends Controller
 
             $user = Auth::user();
             $status = $request->status ?? $defaultStatus;
-            $submissionType = $request->catatan_admin ?? null;
+            $submissionType = $request->input('submission_type') ?? $request->catatan_admin ?? null;
             $jamPulangRencana = $request->jam_pulang_rencana;
 
             if ($isHalfDayRequest && $status !== 'izin') {
@@ -622,6 +659,19 @@ class AbsensiController extends Controller
                     DB::rollBack();
 
                     return $noticePeriodError;
+                }
+            }
+
+            if ($submissionType === 'cuti_tahunan') {
+                $user->synchronizeAnnualLeaveBalance();
+                if (! $user->isEligibleForAnnualLeave()) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cuti Tahunan baru tersedia setelah genap satu tahun kerja dan tanggal mulai kerja tercatat.',
+                        'tanggal_berhak_cuti_tahunan' => $user->annualLeaveEligibilityDate()?->toDateString(),
+                    ], 422);
                 }
             }
 
@@ -1327,6 +1377,32 @@ class AbsensiController extends Controller
                 return response()->json(['success' => false, 'message' => 'Pengajuan ulang maksimal 30 hari.'], 422);
             }
 
+            $hariPotongCuti = (int) $absensi->hari_potong_cuti;
+            if ($absensi->submission_type === 'cuti_tahunan') {
+                $employee = $absensi->user;
+                $employee->synchronizeAnnualLeaveBalance();
+                if (! $employee->isEligibleForAnnualLeave()) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cuti Tahunan baru tersedia setelah genap satu tahun kerja dan tanggal mulai kerja tercatat.',
+                    ], 422);
+                }
+
+                $hariPotongCuti = $totalDays;
+                if ($employee->annualLeaveRemaining() < $hariPotongCuti) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Sisa cuti tidak cukup untuk mengajukan ulang.',
+                        'sisa_cuti' => $employee->annualLeaveRemaining(),
+                        'dibutuhkan' => $hariPotongCuti,
+                    ], 422);
+                }
+            }
+
             if ($absensi->file_bukti && Storage::disk('public')->exists($absensi->file_bukti)) {
                 Storage::disk('public')->delete($absensi->file_bukti);
             }
@@ -1346,6 +1422,7 @@ class AbsensiController extends Controller
                 'status_approval' => 'pending',
                 'workflow_status' => $workflow,
                 'current_approval_level' => $startLevel,
+                'hari_potong_cuti' => $hariPotongCuti,
                 'rejected_by' => null,
                 'rejected_at' => null,
                 'catatan_admin' => null,

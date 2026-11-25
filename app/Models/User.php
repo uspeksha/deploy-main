@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -21,6 +22,9 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string|null $departemen
  * @property string $employment_type
  * @property string|null $work_location
+ * @property-read string|null $tanggal_mulai_kerja
+ * @property-read string|null $tanggal_berhak_cuti_tahunan
+ * @property-read bool $cuti_tahunan_eligible
  * @property-read 'borongan'|'freelance'|'magang'|'organik' $kategori_absensi
  * @property-read Collection<int, EmployeeSalaryRate> $salaryRates
  */
@@ -79,6 +83,9 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'is_active' => 'boolean',
+            'sisa_cuti' => 'integer',
+            'total_cuti_diambil' => 'integer',
+            'tahun_cuti' => 'integer',
             'nik' => 'encrypted',
             'phone' => 'encrypted',
             'address' => 'encrypted',
@@ -88,16 +95,79 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
-    public function resetCutiTahunan(): void
+    public function annualLeaveStartDate(): ?Carbon
     {
-        $tahunSekarang = (int) date('Y');
-        if ((int) $this->tahun_cuti !== $tahunSekarang) {
-            $this->update([
-                'sisa_cuti' => 12,
-                'total_cuti_diambil' => 0,
-                'tahun_cuti' => $tahunSekarang,
-            ]);
+        if ($this->employment_type !== 'organik') {
+            return null;
         }
+
+        $startDate = $this->employmentHistories()
+            ->where('employment_type', 'organik')
+            ->whereNull('end_date')
+            ->orderByDesc('start_date')
+            ->value('start_date');
+
+        return $startDate ? Carbon::parse($startDate)->startOfDay() : null;
+    }
+
+    public function annualLeaveEligibilityDate(): ?Carbon
+    {
+        return $this->annualLeaveStartDate()?->addYearNoOverflow();
+    }
+
+    public function isEligibleForAnnualLeave(?Carbon $asOf = null): bool
+    {
+        $eligibilityDate = $this->annualLeaveEligibilityDate();
+
+        return $eligibilityDate !== null
+            && $eligibilityDate->lte(($asOf ?? today())->copy()->startOfDay());
+    }
+
+    public function synchronizeAnnualLeaveBalance(?Carbon $asOf = null): void
+    {
+        if ($this->employment_type !== 'organik' || ! $this->exists) {
+            return;
+        }
+
+        $asOf = ($asOf ?? today())->copy()->startOfDay();
+        $currentYear = (int) $asOf->year;
+
+        DB::transaction(function () use ($asOf, $currentYear): void {
+            $user = self::query()->lockForUpdate()->find($this->getKey());
+            if (! $user || $user->employment_type !== 'organik') {
+                return;
+            }
+
+            $eligible = $user->isEligibleForAnnualLeave($asOf);
+            $balanceYear = (int) $user->tahun_cuti;
+            if ($balanceYear !== $currentYear) {
+                $user->update([
+                    'sisa_cuti' => $eligible ? 12 : 0,
+                    'total_cuti_diambil' => 0,
+                    'tahun_cuti' => $currentYear,
+                ]);
+            } elseif (! $eligible && ((int) $user->sisa_cuti !== 0 || (int) $user->total_cuti_diambil !== 0)) {
+                $user->update([
+                    'sisa_cuti' => 0,
+                    'total_cuti_diambil' => 0,
+                ]);
+            } elseif (
+                $eligible
+                && (int) $user->sisa_cuti === 0
+                && (int) $user->total_cuti_diambil === 0
+            ) {
+                $user->update(['sisa_cuti' => 12]);
+            }
+        });
+
+        $this->refresh();
+    }
+
+    public function annualLeaveRemaining(): int
+    {
+        return $this->isEligibleForAnnualLeave()
+            ? max(0, (int) $this->sisa_cuti)
+            : 0;
     }
 
     public static function cutiYangMemotong(): array

@@ -197,6 +197,51 @@ it('uses each attendance date rate in payroll snapshots and leaves generated pay
         ->and($item->fresh()->attendance_snapshot)->toBe($originalSnapshot);
 });
 
+it('preserves the original rate and pay amounts for paid payroll snapshots', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create([
+        'employment_type' => 'freelance',
+        'registration_status' => 'approved',
+    ]);
+    $employee->salaryRates()->create([
+        'daily_rate' => 100000,
+        'effective_at' => now()->subDay(),
+        'recorded_by' => $hrd->id,
+    ]);
+    $period = PayrollPeriod::query()->create([
+        'year' => 2026,
+        'month' => 10,
+        'period_number' => 1,
+        'start_date' => '2026-10-01',
+        'end_date' => '2026-10-15',
+        'status' => PayrollPeriod::STATUS_PAID,
+        'generated_by' => $hrd->id,
+        'paid_by' => $hrd->id,
+        'paid_at' => now(),
+        'payment_reference' => 'TEST-PAID-SNAPSHOT',
+    ]);
+    $item = $period->items()->create([
+        'user_id' => $employee->id,
+        'employee_id' => $employee->id_karyawan,
+        'employee_name' => $employee->name,
+        'employment_type' => 'freelance',
+        'work_days' => 2,
+        'daily_rate' => 120000,
+        'gross_pay' => 240000,
+        'late_occurrences' => 0,
+        'total_late_minutes' => 0,
+        'late_deduction' => 0,
+        'other_deductions' => 0,
+        'net_pay' => 240000,
+        'attendance_snapshot' => ['daily_details' => []],
+        'slip_number' => 'FM-PAID-SNAPSHOT-'.$employee->id,
+    ]);
+
+    expect($item->currentDailyRate())->toBe(120000)
+        ->and($item->currentGrossPay())->toBe(240000)
+        ->and($item->currentNetPay())->toBe(240000);
+});
+
 it('excludes the lunch break from payroll lateness even for older stored attendance minutes', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create([
@@ -870,7 +915,7 @@ it('prevents a user from downloading another payroll slip', function () {
         ->assertForbidden();
 });
 
-it('exports the saved payroll snapshot to Excel and a branded PDF slip', function () {
+it('exports payroll using the latest employee daily rate without changing the saved payroll snapshot', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create([
         'name' => 'Zoe Zulu',
@@ -989,6 +1034,20 @@ it('exports the saved payroll snapshot to Excel and a branded PDF slip', functio
         'deduction_amount' => 7500,
         'lateness_source' => 'stored_late_minutes_08_00_baseline',
     ]);
+    $itemSnapshot = $item->attendance_snapshot;
+    $employee->salaryRates()->create([
+        'daily_rate' => 200000,
+        'effective_at' => now()->subMinute(),
+        'recorded_by' => $hrd->id,
+    ]);
+    expect($item->currentDailyRate())->toBe(200000);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertOk()
+        ->assertSee('200.000')
+        ->assertSee('2.000.000')
+        ->assertSee('1.992.500');
 
     $this->actingAs($hrd)
         ->get(route('admin.payroll.export', $period))
@@ -1013,28 +1072,32 @@ it('exports the saved payroll snapshot to Excel and a branded PDF slip', functio
 
         expect($worksheet->getCell('A1')->getValue())->toBe('PT. Followme Indonesia')
             ->and($worksheet->getCell('A2')->getValue())->toBe('Salary Report (1-15 Oktober 2026)')
-            ->and($worksheet->getCell('D3')->getValue())->toBe('Allowance')
+            ->and($worksheet->getCell('E3')->getValue())->toBe('Allowance')
             ->and($worksheet->getCell('A4')->getValue())->toBe('Employee ID')
             ->and($worksheet->getCell('B4')->getValue())->toBe('Full Name')
             ->and($worksheet->getCell('C4')->getValue())->toBe('No. Rekening')
+            ->and($worksheet->getCell('D4')->getValue())->toBe('Bank')
             ->and($worksheet->getCell('A5')->getValue())->toBe('REKENING BCA')
             ->and($worksheet->getCell('B6')->getValue())->toBe('Ada Alpha')
             ->and($worksheet->getCell('C6')->getValue())->toBe('000000000001')
             ->and($worksheet->getCell('C6')->getDataType())->toBe('s')
+            ->and($worksheet->getCell('D6')->getValue())->toBe('BCA')
             ->and($worksheet->getCell('B7')->getValue())->toBe('Zoe Zulu')
             ->and($worksheet->getCell('C7')->getValue())->toBe('001234567890')
             ->and($worksheet->getCell('C7')->getDataType())->toBe('s')
-            ->and($worksheet->getCell('D7')->getValue())->toBe('Tarif')
-            ->and($worksheet->getCell('D7')->getStyle()->getNumberFormat()->getFormatCode())->toBe('"Rp" #,##0;[Red]-"Rp" #,##0;"Rp" -')
-            ->and($worksheet->getCell('G7')->getValue())->toBe(1200000)
-            ->and($worksheet->getCell('J7')->getValue())->toBe(30000.0)
-            ->and($worksheet->getCell('K7')->getValue())->toBe(1230000.0)
-            ->and($worksheet->getCell('M7')->getValue())->toBe(1222500.0)
+            ->and($worksheet->getCell('D7')->getValue())->toBe('BCA')
+            ->and($worksheet->getCell('E7')->getValue())->toBe(200000)
+            ->and($worksheet->getCell('E7')->getStyle()->getNumberFormat()->getFormatCode())->toBe('"Rp" #,##0;[Red]-"Rp" #,##0;"Rp" -')
+            ->and($worksheet->getCell('H7')->getValue())->toBe(2000000)
+            ->and($worksheet->getCell('K7')->getValue())->toBe(30000.0)
+            ->and($worksheet->getCell('L7')->getValue())->toBe(2030000.0)
+            ->and($worksheet->getCell('N7')->getValue())->toBe(2022500.0)
             ->and($worksheet->getCell('A8')->getValue())->toBe('REKENING BRI')
             ->and($worksheet->getCell('B9')->getValue())->toBe('Budi Beta')
+            ->and($worksheet->getCell('D9')->getValue())->toBe('BRI')
             ->and($worksheet->getCell('B10')->getValue())->toBe('GRAND TOTAL')
-            ->and($worksheet->getCell('K10')->getValue())->toBe(1470000.0)
-            ->and($worksheet->getCell('M10')->getValue())->toBe(1462500.0)
+            ->and($worksheet->getCell('L10')->getValue())->toBe(2270000.0)
+            ->and($worksheet->getCell('N10')->getValue())->toBe(2262500.0)
             ->and($worksheet->getStyle('A5')->getFill()->getStartColor()->getRGB())->toBe('5B9BD5')
             ->and($worksheet->getFreezePane())->toBe('A5')
             ->and($worksheet->getAutoFilter()->getRange())->toBe('')
@@ -1045,11 +1108,15 @@ it('exports the saved payroll snapshot to Excel and a branded PDF slip', functio
     } finally {
         unlink($temporaryFile);
     }
+    expect($item->fresh()->gross_pay)->toBe(1200000)
+        ->and($item->fresh()->attendance_snapshot)->toBe($itemSnapshot);
 
     $this->get(route('admin.payroll.slip.preview', [$period, $item]))
         ->assertOk()
         ->assertSee('FOLLOWME')
         ->assertSee('Gaji bersih diterima')
+        ->assertSee('Rp200.000')
+        ->assertSee('Rp2.000.000')
         ->assertSee('DISETUJUI - BELUM DIBAYARKAN')
         ->assertSee('Disetujui');
 

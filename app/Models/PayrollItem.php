@@ -66,6 +66,53 @@ class PayrollItem extends Model
         };
     }
 
+    public function currentDailyRate(): int
+    {
+        if ($this->employment_type !== 'freelance') {
+            return (int) $this->daily_rate;
+        }
+
+        $this->loadMissing('period:id,status');
+        if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
+            return (int) $this->daily_rate;
+        }
+
+        $this->loadMissing('employee.salaryRates');
+
+        return $this->employee?->dailyRateAt() ?? (int) $this->daily_rate;
+    }
+
+    public function currentGrossPay(): int
+    {
+        if ($this->employment_type !== 'freelance') {
+            return (int) $this->gross_pay;
+        }
+
+        $this->loadMissing('period:id,status');
+        if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
+            return (int) $this->gross_pay;
+        }
+
+        return $this->currentDailyRate() * (int) $this->work_days;
+    }
+
+    public function currentNetPay(): int
+    {
+        if ($this->employment_type !== 'freelance') {
+            return (int) $this->net_pay;
+        }
+
+        $this->loadMissing('period:id,status');
+        if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
+            return (int) $this->net_pay;
+        }
+
+        return max(
+            0,
+            $this->currentGrossPay() - (int) $this->late_deduction - (int) $this->other_deductions,
+        );
+    }
+
     /**
      * @return BelongsTo<PayrollPeriod, $this>
      */

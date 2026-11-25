@@ -67,9 +67,14 @@ class EmployeeController extends Controller
             'profile.ptkpStatus',
             'salaryRates',
         ]);
+        $user->synchronizeAnnualLeaveBalance();
 
         return view('admin.employees.show', [
             'user' => $user,
+            'annualLeaveStartDate' => $user->annualLeaveStartDate(),
+            'annualLeaveEligibilityDate' => $user->annualLeaveEligibilityDate(),
+            'annualLeaveEligible' => $user->isEligibleForAnnualLeave(),
+            'annualLeaveRemaining' => $user->annualLeaveRemaining(),
             'joinedAt' => $user->employmentHistories
                 ->sortBy('start_date')
                 ->first()?->start_date,
@@ -83,7 +88,7 @@ class EmployeeController extends Controller
         abort_unless($user->role === 'user', 404);
 
         $latestRate = $user->salaryRates()->latest('effective_at')->first();
-        $nextEffectiveAt = now()->addMinute();
+        $nextEffectiveAt = now()->startOfMinute();
         if ($latestRate && $nextEffectiveAt->lessThanOrEqualTo($latestRate->effective_at)) {
             $nextEffectiveAt = $latestRate->effective_at->copy()->addMinute();
         }
@@ -121,6 +126,12 @@ class EmployeeController extends Controller
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'position_id' => ['nullable', 'integer', 'exists:positions,id'],
             'employment_type' => ['required', 'in:organik,freelance'],
+            'employment_start_date' => [
+                Rule::requiredIf(fn () => $request->input('employment_type') !== $user->employment_type),
+                'nullable',
+                'date',
+                'before_or_equal:today',
+            ],
             'work_location' => ['required', 'in:office,produksi'],
             'nik' => ['required', 'digits:16'],
             'bank_name' => ['required', 'in:BCA,BRI'],
@@ -145,11 +156,33 @@ class EmployeeController extends Controller
         }
 
         $validated = $validator->validated();
+        $employmentTypeChanged = $validated['employment_type'] !== $user->employment_type;
+        $employmentStartDate = $validated['employment_start_date'] ?? null;
         $dailyRate = $validated['daily_rate'] ?? null;
         $effectiveAt = isset($validated['effective_at'])
             ? Carbon::createFromFormat('Y-m-d\TH:i', $validated['effective_at'])
             : null;
-        unset($validated['daily_rate'], $validated['effective_at']);
+        unset($validated['daily_rate'], $validated['effective_at'], $validated['employment_start_date']);
+
+        if ($employmentTypeChanged) {
+            $latestActiveHistory = $user->employmentHistories()
+                ->whereNull('end_date')
+                ->orderByDesc('start_date')
+                ->first();
+            if ($latestActiveHistory && Carbon::parse($employmentStartDate)->lessThanOrEqualTo($latestActiveHistory->start_date)) {
+                return redirect()
+                    ->route('admin.employees.edit', ['user' => $user] + $this->employeeListQuery($request))
+                    ->withErrors(['employment_start_date' => 'Tanggal perubahan harus setelah tanggal mulai riwayat kerja aktif.'])
+                    ->withInput($request->except([
+                        'nik',
+                        'phone',
+                        'address',
+                        'bank_name',
+                        'bank_account_number',
+                        'bank_account_name',
+                    ]));
+            }
+        }
 
         $latestRate = $user->salaryRates()->latest('effective_at')->first();
         $saveDailyRate = $dailyRate !== null
@@ -171,15 +204,29 @@ class EmployeeController extends Controller
                 ]));
         }
 
-        $user->update($validated);
+        DB::transaction(function () use ($user, $validated, $employmentTypeChanged, $employmentStartDate, $saveDailyRate, $dailyRate, $effectiveAt): void {
+            if ($employmentTypeChanged) {
+                $newStartDate = Carbon::parse($employmentStartDate)->startOfDay();
+                $user->employmentHistories()
+                    ->whereNull('end_date')
+                    ->whereDate('start_date', '<', $newStartDate->toDateString())
+                    ->update(['end_date' => $newStartDate->copy()->subDay()->toDateString()]);
+                $user->employmentHistories()->create([
+                    'employment_type' => $validated['employment_type'],
+                    'start_date' => $newStartDate,
+                ]);
+            }
 
-        if ($saveDailyRate) {
-            $user->salaryRates()->create([
-                'daily_rate' => $dailyRate,
-                'effective_at' => $effectiveAt,
-                'recorded_by' => auth()->id(),
-            ]);
-        }
+            $user->update($validated);
+
+            if ($saveDailyRate) {
+                $user->salaryRates()->create([
+                    'daily_rate' => $dailyRate,
+                    'effective_at' => $effectiveAt,
+                    'recorded_by' => auth()->id(),
+                ]);
+            }
+        });
 
         ActivityLog::log('Update Employee Data', "User: {$user->name}", 'HRD memperbarui data karyawan.');
 

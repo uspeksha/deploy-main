@@ -89,7 +89,11 @@ class PayrollController extends Controller
         ];
 
         if ($selectedPeriod) {
-            $itemQuery = $selectedPeriod->items()->with('latenessDetails');
+            $itemQuery = $selectedPeriod->items()->with([
+                'latenessDetails',
+                'employee.salaryRates',
+                'period:id,status',
+            ]);
             if ($request->filled('search')) {
                 $search = trim((string) $request->string('search'));
                 $itemQuery->where(function ($query) use ($search) {
@@ -104,12 +108,23 @@ class PayrollController extends Controller
                 ->withQueryString();
 
             $totals = $selectedPeriod->items()
-                ->selectRaw('COALESCE(SUM(gross_pay), 0) as gross_pay')
-                ->selectRaw('COALESCE(SUM(late_deduction), 0) as late_deduction')
-                ->selectRaw('COALESCE(SUM(other_deductions), 0) as other_deductions')
-                ->selectRaw('COALESCE(SUM(net_pay), 0) as net_pay')
-                ->first()
-                ->only(array_keys($totals));
+                ->with(['employee.salaryRates', 'period:id,status'])
+                ->get([
+                    'user_id',
+                    'employment_type',
+                    'daily_rate',
+                    'work_days',
+                    'late_deduction',
+                    'other_deductions',
+                ])
+                ->reduce(function (array $totals, PayrollItem $item): array {
+                    $totals['gross_pay'] += $item->currentGrossPay();
+                    $totals['late_deduction'] += (int) $item->late_deduction;
+                    $totals['other_deductions'] += (int) $item->other_deductions;
+                    $totals['net_pay'] += $item->currentNetPay();
+
+                    return $totals;
+                }, $totals);
         }
 
         return view('admin.payroll.index', compact('periods', 'selectedPeriod', 'items', 'totals', 'canRecreatePeriod'));
@@ -441,7 +456,7 @@ class PayrollController extends Controller
         $this->ensureHrd();
         abort_unless($item->payroll_period_id === $period->id, 404);
 
-        $item->load('latenessDetails');
+        $item->load(['latenessDetails', 'employee.salaryRates', 'period:id,status']);
         ActivityLog::log('payroll.slip_viewed', "Payroll item ID: {$item->id}", [
             'payroll_period_id' => $period->id,
             'slip_number' => $item->slip_number,
@@ -455,7 +470,7 @@ class PayrollController extends Controller
         $this->ensureHrd();
         abort_unless($item->payroll_period_id === $period->id, 404);
 
-        $item->load('latenessDetails');
+        $item->load(['latenessDetails', 'employee.salaryRates', 'period:id,status']);
         ActivityLog::log('payroll.slip_downloaded', "Payroll item ID: {$item->id}", [
             'payroll_period_id' => $period->id,
             'slip_number' => $item->slip_number,

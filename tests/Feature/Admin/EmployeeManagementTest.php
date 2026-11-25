@@ -46,6 +46,7 @@ it('shows employee data in the HRD page data employees section', function () {
         'employee_page' => 2,
     ]))
         ->assertOk()
+        ->assertSee('Kembali ke Data Karyawan')
         ->assertSee(route('admin.absensi.approval.hrd', [
             'section' => 'employees',
             'employee_status' => 'active',
@@ -59,8 +60,14 @@ it('shows employee data in the HRD page data employees section', function () {
         ->assertSee($employee->name)
         ->assertSee($employee->email)
         ->assertSee('Aktif')
+        ->assertSee('bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800', false)
         ->assertSee($inactiveEmployee->name)
         ->assertSee('Nonaktif')
+        ->assertSee('bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-800', false)
+        ->assertSee('data-employee-actions', false)
+        ->assertSee('grid-template-columns: 8rem 9rem; justify-content: end; align-items: start', false)
+        ->assertSee('ui-button-danger h-10 w-full !px-3 !py-2 cursor-not-allowed', false)
+        ->assertDontSee('opacity-50', false)
         ->assertSee('Hapus permanen')
         ->assertSee('Nonaktifkan dulu untuk menghapus')
         ->assertSee('Buat akun karyawan');
@@ -124,7 +131,18 @@ it('opens a private employee detail page with the saved personal and work inform
         ->assertSee('NPWP')
         ->assertSee('12.345.678.9-012.000')
         ->assertSee('Informasi pekerjaan')
+        ->assertSee('bg-emerald-100 text-emerald-800', false)
         ->assertSee(route('admin.employees.edit', $employee), false);
+
+    $inactiveEmployee = employeeManagementUser([
+        'name' => 'Karyawan Detail Nonaktif',
+        'is_active' => false,
+    ]);
+
+    $this->get(route('admin.employees.show', $inactiveEmployee))
+        ->assertOk()
+        ->assertSee('Nonaktif')
+        ->assertSee('bg-rose-100 text-rose-800', false);
 
     $this->actingAs(User::factory()->create(['role' => 'admin']))
         ->get(route('admin.employees.show', $employee))
@@ -145,6 +163,22 @@ it('shows employee profile photos in the HRD employee list', function () {
         ->assertOk()
         ->assertSee(route('admin.storage.file', ['path' => $employee->profile_photo_path]), false)
         ->assertSee('alt="Foto profil Karyawan Dengan Foto"', false);
+});
+
+it('shows the signed-in admin profile photo in the web sidebar', function () {
+    Storage::fake('public');
+    $photoPath = 'profile-photos/hrd-sidebar.jpg';
+    Storage::disk('public')->put($photoPath, 'test image');
+    $hrd = User::factory()->create([
+        'role' => 'hrd',
+        'profile_photo_path' => $photoPath,
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+        ->assertOk()
+        ->assertSee(route('admin.storage.file', ['path' => $photoPath]), false)
+        ->assertSee('alt="Foto profil '.$hrd->name.'"', false);
 });
 
 it('lets HRD edit employee details and reactivate a deactivated employee', function () {
@@ -434,7 +468,7 @@ it('records freelance rate changes from the employee edit form', function () {
             'id_karyawan' => $employee->id_karyawan,
             'phone' => $employee->phone,
             'address' => $employee->address,
-            'departemen' => 'Operasional',
+            'departemen' => $employee->departemen ?? 'Operasional',
             'employment_type' => 'freelance',
             'work_location' => 'office',
             'nik' => $employee->nik,
@@ -448,6 +482,101 @@ it('records freelance rate changes from the employee edit form', function () {
 
     expect($employee->salaryRates()->count())->toBe(2)
         ->and($employee->dailyRateAt($effectiveAt))->toBe(150000);
+});
+
+it('makes a freelance rate entered in the edit form effective immediately', function () {
+    $this->travelTo(now()->setTime(10, 30));
+
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = employeeManagementUser([
+        'employment_type' => 'freelance',
+        'id_karyawan' => 'FL-EDIT-NOW',
+    ]);
+    $employee->salaryRates()->create([
+        'daily_rate' => 99971,
+        'effective_at' => now()->subDay(),
+        'recorded_by' => $hrd->id,
+    ]);
+    $effectiveAt = now()->format('Y-m-d\TH:i');
+
+    $this->actingAs($hrd)
+        ->get(route('admin.employees.edit', $employee))
+        ->assertOk()
+        ->assertSee('value="'.$effectiveAt.'"', false);
+
+    $this->put(route('admin.employees.update', $employee), [
+        'name' => $employee->name,
+        'email' => $employee->email,
+        'id_karyawan' => $employee->id_karyawan,
+        'phone' => $employee->phone,
+        'address' => $employee->address,
+        'departemen' => $employee->departemen ?? 'Operasional',
+        'employment_type' => 'freelance',
+        'work_location' => 'office',
+        'nik' => $employee->nik,
+        'bank_name' => 'BCA',
+        'bank_account_number' => $employee->bank_account_number,
+        'bank_account_name' => $employee->bank_account_name,
+        'daily_rate' => 100000,
+        'effective_at' => $effectiveAt,
+    ])->assertRedirect();
+
+    expect($employee->dailyRateAt(now()))->toBe(100000)
+        ->and($employee->salaryRates()->latest('effective_at')->value('daily_rate'))->toBe(100000);
+});
+
+it('records verified start dates when an employee changes employment type', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = employeeManagementUser();
+    $employee->employmentHistories()->create([
+        'employment_type' => 'organik',
+        'start_date' => '2024-01-01',
+    ]);
+
+    $payload = [
+        'name' => $employee->name,
+        'email' => $employee->email,
+        'id_karyawan' => $employee->id_karyawan,
+        'phone' => $employee->phone,
+        'address' => $employee->address,
+        'departemen' => $employee->departemen ?? 'Operasional',
+        'employment_type' => 'freelance',
+        'work_location' => 'office',
+        'nik' => $employee->nik,
+        'bank_name' => 'BCA',
+        'bank_account_number' => $employee->bank_account_number,
+        'bank_account_name' => $employee->bank_account_name,
+        'daily_rate' => 135000,
+        'effective_at' => now()->addDay()->format('Y-m-d\TH:i'),
+    ];
+
+    $this->actingAs($hrd)
+        ->put(route('admin.employees.update', $employee), $payload)
+        ->assertSessionHasErrors('employment_start_date');
+    expect($employee->fresh()->employment_type)->toBe('organik');
+
+    $firstChangeDate = today()->subDays(30)->toDateString();
+    $this->put(route('admin.employees.update', $employee), $payload + [
+        'employment_start_date' => $firstChangeDate,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $previousHistory = $employee->employmentHistories()
+        ->where('employment_type', 'organik')
+        ->firstOrFail();
+    expect($previousHistory->end_date->toDateString())
+        ->toBe(today()->subDays(31)->toDateString())
+        ->and($employee->fresh()->employment_type)->toBe('freelance')
+        ->and($employee->fresh()->annualLeaveStartDate())->toBeNull();
+
+    $secondChangeDate = today()->subDays(10)->toDateString();
+    $payload['employment_type'] = 'organik';
+    unset($payload['daily_rate'], $payload['effective_at']);
+    $payload['employment_start_date'] = $secondChangeDate;
+    $this->put(route('admin.employees.update', $employee), $payload)->assertRedirect();
+
+    expect($employee->fresh()->annualLeaveStartDate()?->toDateString())
+        ->toBe($secondChangeDate)
+        ->and($employee->fresh()->isEligibleForAnnualLeave())->toBeFalse();
 });
 
 it('restricts employee management to HRD and rejects unsupported bank names', function () {

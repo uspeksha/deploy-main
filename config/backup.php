@@ -1,12 +1,12 @@
 <?php
 
+use App\Notifications\Backups\BackupHasFailedNotification;
+use App\Notifications\Backups\BackupWasSuccessfulNotification;
+use App\Notifications\Backups\CleanupHasFailedNotification;
+use App\Notifications\Backups\CleanupWasSuccessfulNotification;
+use App\Notifications\Backups\HealthyBackupWasFoundNotification;
+use App\Notifications\Backups\UnhealthyBackupWasFoundNotification;
 use Spatie\Backup\Notifications\Notifiable;
-use Spatie\Backup\Notifications\Notifications\BackupHasFailedNotification;
-use Spatie\Backup\Notifications\Notifications\BackupWasSuccessfulNotification;
-use Spatie\Backup\Notifications\Notifications\CleanupHasFailedNotification;
-use Spatie\Backup\Notifications\Notifications\CleanupWasSuccessfulNotification;
-use Spatie\Backup\Notifications\Notifications\HealthyBackupWasDetectedNotification;
-use Spatie\Backup\Notifications\Notifications\UnhealthyBackupWasDetectedNotification;
 use Spatie\Backup\Tasks\Cleanup\Strategies\DefaultStrategy;
 use Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumAgeInDays;
 use Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumStorageInMegabytes;
@@ -37,6 +37,11 @@ return [
                  * These directories and files will be excluded from the backup.
                  */
                 'exclude' => [
+                    base_path('.env*'),
+                    base_path('auth.json'),
+                    base_path('docker/mariadb.env'),
+                    base_path('.git'),
+                    base_path('bootstrap/cache'),
                     base_path('vendor'),
                     base_path('node_modules'),
                     storage_path('framework'),
@@ -90,10 +95,9 @@ return [
             'filename_prefix' => '',
 
             /*
-             * The disks on which the backups will be stored. Default: local
+             * Store backups only on the off-server S3-compatible disk.
              */
             'disks' => [
-                'local',
                 's3',
             ],
         ],
@@ -123,10 +127,10 @@ return [
 
         'notifications' => [
             BackupHasFailedNotification::class => ['mail'],
-            UnhealthyBackupWasDetectedNotification::class => ['mail'],
+            UnhealthyBackupWasFoundNotification::class => ['mail'],
             CleanupHasFailedNotification::class => ['mail'],
             BackupWasSuccessfulNotification::class => ['mail'],
-            HealthyBackupWasDetectedNotification::class => ['mail'],
+            HealthyBackupWasFoundNotification::class => ['mail'],
             CleanupWasSuccessfulNotification::class => ['mail'],
         ],
 
@@ -177,7 +181,7 @@ return [
     'monitor_backups' => [
         [
             'name' => env('APP_NAME', 'laravel-backup'),
-            'disks' => ['local'],
+            'disks' => ['s3'],
             'health_checks' => [
                 MaximumAgeInDays::class => 1,
                 MaximumStorageInMegabytes::class => 5000,

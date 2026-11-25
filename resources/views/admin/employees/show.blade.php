@@ -21,7 +21,7 @@
             ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
             : ($user->is_active
                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
-                : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200');
+                : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200');
         $workLocation = match ($user->work_location) {
             'office' => 'Kantor',
             'produksi' => 'Produksi',
@@ -123,6 +123,33 @@
                     </div>
                 @endforeach
             </dl>
+
+            <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+                <h4 class="font-semibold text-gray-900 dark:text-white">Hak Cuti Tahunan {{ now()->year }}</h4>
+                @if ($user->employment_type !== 'organik')
+                    <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">Cuti tahunan tidak berlaku untuk karyawan freelance.</p>
+                @else
+                    <dl class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Status hak cuti</dt>
+                            <dd class="mt-1 text-sm font-medium text-gray-900 dark:text-gray-100">{{ $annualLeaveEligible ? 'Berhak' : 'Belum berhak' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Tanggal mulai kerja organik</dt>
+                            <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">{{ $annualLeaveStartDate?->format('d/m/Y') ?? 'Belum dicatat HRD' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Mulai berhak</dt>
+                            <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">{{ $annualLeaveEligibilityDate?->format('d/m/Y') ?? 'Belum dapat ditentukan' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Sisa kuota</dt>
+                            <dd class="mt-1 text-sm font-semibold text-gray-900 dark:text-gray-100">{{ $annualLeaveRemaining }} hari</dd>
+                        </div>
+                    </dl>
+                    <p class="mt-3 text-xs text-gray-600 dark:text-gray-400">Kuota 12 hari per tahun kalender setelah genap satu tahun kerja. Izin dan sakit tidak mengurangi kuota cuti tahunan.</p>
+                @endif
+            </div>
 
             <div class="border-t border-gray-200 pt-4 dark:border-gray-700">
                 <h4 class="font-semibold text-gray-900 dark:text-white">Riwayat kerja</h4>

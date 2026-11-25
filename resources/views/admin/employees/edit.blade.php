@@ -1,8 +1,14 @@
 <x-app-layout>
     <x-slot name="header">
-        <div>
-            <h2 class="text-2xl font-bold leading-tight text-gray-900 dark:text-white">Edit Data Karyawan</h2>
-            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Perbarui informasi {{ $user->name }}.</p>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 class="text-2xl font-bold leading-tight text-gray-900 dark:text-white">Edit Data Karyawan</h2>
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Perbarui informasi {{ $user->name }}.</p>
+            </div>
+            <a href="{{ route('admin.absensi.approval.hrd', $employeeListQuery) }}" class="ui-button-secondary">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i>
+                Kembali ke Data Karyawan
+            </a>
         </div>
     </x-slot>
 
@@ -16,7 +22,7 @@
         <section class="ui-panel mx-auto w-full max-w-4xl">
             <form method="POST" action="{{ route('admin.employees.update', ['user' => $user] + $employeeListQuery) }}"
                   class="grid gap-x-5 gap-y-4 sm:grid-cols-2"
-                  x-data="{ employmentType: @js(old('employment_type', $user->employment_type ?? 'organik')) }">
+                  x-data="{ employmentType: @js(old('employment_type', $user->employment_type ?? 'organik')), originalEmploymentType: @js($user->employment_type) }">
                 @csrf
                 @method('PUT')
 
@@ -95,6 +101,15 @@
                         <option value="freelance" @selected(old('employment_type', $user->employment_type) === 'freelance')>Freelance</option>
                     </select>
                     <x-input-error :messages="$errors->get('employment_type')" class="mt-2" />
+                </div>
+                <div x-show="employmentType !== originalEmploymentType" x-cloak>
+                    <x-input-label for="employee_employment_start_date" value="Tanggal mulai jenis kerja baru" />
+                    <x-text-input id="employee_employment_start_date" name="employment_start_date" type="date"
+                                  max="{{ now()->toDateString() }}"
+                                  x-bind:required="employmentType !== originalEmploymentType"
+                                  x-bind:disabled="employmentType === originalEmploymentType"
+                                  class="mt-1 w-full ui-control" :value="old('employment_start_date')" />
+                    <x-input-error :messages="$errors->get('employment_start_date')" class="mt-2" />
                 </div>
                 <div>
                     <x-input-label for="employee_work_location" value="Lokasi kerja" />

@@ -7,7 +7,7 @@
                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Kelola akun, detail, dan status karyawan.</p>
                 @else
                     <h2 class="text-2xl font-bold leading-tight text-gray-900 dark:text-white">Approval HRD</h2>
-                    <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Semua pengajuan absensi menunggu satu persetujuan HRD.</p>
+                    <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Tinjau dan setujui izin, cuti, serta pengajuan absensi lainnya.</p>
                 @endif
             </div>
         </div>
@@ -55,8 +55,22 @@
                 @endforeach
             </div>
 
+            <div class="ui-panel flex w-fit flex-wrap items-center gap-2" role="tablist" aria-label="Jenis pengajuan">
+                @foreach (['all' => 'Semua', 'izin' => 'Izin', 'cuti' => 'Cuti'] as $filter => $label)
+                    <a href="{{ request()->fullUrlWithQuery(['section' => 'approvals', 'request_category' => $filter]) }}"
+                       role="tab"
+                       aria-selected="{{ $category === $filter ? 'true' : 'false' }}"
+                       class="rounded-xl px-5 py-2.5 text-sm font-bold {{ $category === $filter ? 'bg-sky-700 text-white' : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700' }}">
+                        {{ $label }}
+                    </a>
+                @endforeach
+            </div>
+
             <section class="space-y-4">
-                <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200">Pengajuan absensi <span class="ml-1 font-normal text-gray-500">({{ $submissions->count() }})</span></h3>
+                <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200">
+                    Pengajuan {{ $category === 'all' ? 'absensi' : $category }}
+                    <span class="ml-1 font-normal text-gray-500">({{ $submissions->count() }})</span>
+                </h3>
                 @include('admin.absensi.approval.table', ['submissions' => $submissions])
             </section>
 

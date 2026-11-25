@@ -1,3 +1,5 @@
+name: deploy-main
+
 services:
   app:
     build:
@@ -11,7 +13,7 @@ services:
       DB_HOST: db
       DB_PORT: 3306
     depends_on:
-      db:
+      db:                                                                                                                                                                                                                                                                                                                                                                                     
         condition: service_healthy
     ports:
       - "127.0.0.1:8081:80"
@@ -27,6 +29,8 @@ services:
       MARIADB_DATABASE: ${DB_DATABASE:?Set DB_DATABASE in .env}
       MARIADB_USER: ${DB_USERNAME:?Set DB_USERNAME in .env}
       MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:3307:3306"
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -39,4 +43,10 @@ services:
 
 volumes:
   app_public_storage:
+    name: deploy-main_app_public_storage
   mariadb_data:
+    name: deploy-main_mariadb_data
+
+networks:
+  default:
+    name: deploy-main_default

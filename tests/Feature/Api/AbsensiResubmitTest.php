@@ -61,6 +61,10 @@ it('resubmits a rejected sickness application on the same record', function () {
 it('resubmits a rejected leave application on the same record', function () {
     Storage::fake('public');
     $user = User::factory()->create();
+    $user->employmentHistories()->create([
+        'employment_type' => 'organik',
+        'start_date' => '2024-01-01',
+    ]);
     $startDate = now()->addDays(7);
     while (Absensi::isWeekend($startDate)) {
         $startDate->addDay();

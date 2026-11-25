@@ -36,7 +36,7 @@
             <span class="nav-icon"><i class="fas fa-calendar-day"></i></span>
             <span>Hari Libur</span>
         </a>
-        <a href="{{ route('admin.master-data.index', ['resource' => 'departments']) }}"
+        <a href="{{ route('admin.master-data.index', ['resource' => 'shifts']) }}"
            @class(['nav-item', 'active' => request()->routeIs('admin.master-data.*')])>
             <span class="nav-icon"><i class="fas fa-sitemap"></i></span>
             <span>Master Data HR</span>

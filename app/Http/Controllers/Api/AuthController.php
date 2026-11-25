@@ -13,6 +13,26 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    private function addAnnualLeaveSummary(User $user): User
+    {
+        $user->synchronizeAnnualLeaveBalance();
+        $startDate = $user->annualLeaveStartDate();
+        $eligibilityDate = $user->annualLeaveEligibilityDate();
+
+        $user->setAttribute('tanggal_mulai_kerja', $startDate?->toDateString());
+        $user->setAttribute('tanggal_berhak_cuti_tahunan', $eligibilityDate?->toDateString());
+        $user->setAttribute('cuti_tahunan_eligible', $user->isEligibleForAnnualLeave());
+        $user->setAttribute('sisa_cuti', $user->employment_type === 'organik'
+            ? $user->annualLeaveRemaining()
+            : null);
+        $user->setAttribute('total_cuti_diambil', $user->employment_type === 'organik'
+            ? (int) $user->total_cuti_diambil
+            : null);
+        $user->setAttribute('tahun_cuti', (int) $user->tahun_cuti);
+
+        return $user;
+    }
+
     /**
      * Handle user login.
      */
@@ -46,6 +66,7 @@ class AuthController extends Controller
                 ], 403);
             }
 
+            $user = $this->addAnnualLeaveSummary($user);
             $token = $user->createToken('authToken')->plainTextToken;
             $user->profile_photo_url = $user->profilePhotoDisplayUrl();
             ActivityLog::log('Login User', "User: {$user->name}", 'User login via API.');
@@ -98,13 +119,7 @@ class AuthController extends Controller
      */
     public function user(Request $request)
     {
-        $user = $request->user();
-
-        // Reset cuti kalau tahun baru (khusus organik)
-        if ($user->employment_type === 'organik') {
-            $user->resetCutiTahunan();
-            $user->refresh();
-        }
+        $user = $this->addAnnualLeaveSummary($request->user());
 
         return response()->json([
             'id' => $user->id,
@@ -119,9 +134,12 @@ class AuthController extends Controller
             'profile_photo_url' => $user->profilePhotoDisplayUrl(),
             'is_admin' => $user->is_admin,
             // ✅ Data cuti (hanya organik, freelance null)
-            'sisa_cuti' => $user->employment_type === 'organik' ? ($user->sisa_cuti ?? 12) : null,
-            'total_cuti_diambil' => $user->employment_type === 'organik' ? ($user->total_cuti_diambil ?? 0) : null,
-            'tahun_cuti' => $user->tahun_cuti ?? date('Y'),
+            'sisa_cuti' => $user->sisa_cuti,
+            'total_cuti_diambil' => $user->total_cuti_diambil,
+            'tahun_cuti' => $user->tahun_cuti,
+            'tanggal_mulai_kerja' => $user->tanggal_mulai_kerja,
+            'tanggal_berhak_cuti_tahunan' => $user->tanggal_berhak_cuti_tahunan,
+            'cuti_tahunan_eligible' => $user->cuti_tahunan_eligible,
         ]);
     }
 

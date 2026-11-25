@@ -79,6 +79,7 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
         // ✅ Dashboard & List
         Route::get('/', [AbsensiAdminController::class, 'index'])->name('admin.absensi.index');
         Route::get('/freelance', [AbsensiAdminController::class, 'indexFreelance'])->name('admin.absensi.freelance');
+        Route::get('/reports', [AbsensiAdminController::class, 'reports'])->name('admin.absensi.reports');
 
         // 🛠️ EDIT JAM MASUK (Tadi salah nama jadi edit-checkin)
         Route::post('/{id}/update-checkin', [AbsensiAdminController::class, 'updateCheckIn'])
@@ -117,7 +118,7 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
     });
 
     Route::prefix('master-data')->name('admin.master-data.')->group(function () {
-        $resources = 'companies|branches|departments|job-levels|payroll-components|positions|reimbursement-types|shifts|leave-types';
+        $resources = 'reimbursement-types|shifts|leave-types';
 
         Route::get('/{resource}', [HrMasterDataController::class, 'index'])
             ->where('resource', $resources)
@@ -158,6 +159,14 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
 
     Route::get('/employees', [EmployeeController::class, 'index'])->name('admin.employees.index');
     Route::post('/employees', [ApprovalController::class, 'createEmployeeAccount'])->name('admin.absensi.approval.employees.store');
+    Route::get('/employees/import/template', [ApprovalController::class, 'downloadEmployeeImportTemplate'])
+        ->name('admin.absensi.approval.employees.import.template');
+    Route::post('/employees/import/preview', [ApprovalController::class, 'previewEmployeeImport'])
+        ->name('admin.absensi.approval.employees.import.preview');
+    Route::post('/employees/import/confirm', [ApprovalController::class, 'confirmEmployeeImport'])
+        ->name('admin.absensi.approval.employees.import.confirm');
+    Route::delete('/employees/import/preview', [ApprovalController::class, 'cancelEmployeeImport'])
+        ->name('admin.absensi.approval.employees.import.cancel');
     Route::post('/employees/{user}/resend-access', [ApprovalController::class, 'resendEmployeeCredentials'])
         ->name('admin.absensi.approval.employees.resend');
     Route::get('/employees/{user}', [EmployeeController::class, 'show'])->name('admin.employees.show');
