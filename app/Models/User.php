@@ -59,6 +59,15 @@ class User extends Authenticatable implements MustVerifyEmail
 
     ];
 
+    public static function employmentTypeLabel(?string $employmentType): string
+    {
+        return match ($employmentType) {
+            'organik' => 'Bulanan',
+            'freelance' => 'Mingguan',
+            default => ucfirst($employmentType ?? 'Belum diisi'),
+        };
+    }
+
     protected $guarded = [
         'is_admin',
     ];

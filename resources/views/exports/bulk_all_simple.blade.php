@@ -139,7 +139,7 @@
                     {{ $userIndex + 1 }}
                 </td>
                 <td colspan="11" style="border:1px solid #000; font-weight:bold; padding:5px; text-align:center; background:#f9f9f9;">
-                    {{ strtoupper($user->name) }} ({{ strtoupper($user->employment_type) }})
+                    {{ strtoupper($user->name) }} ({{ strtoupper(\App\Models\User::employmentTypeLabel($user->employment_type)) }})
                 </td>
                 <td rowspan="{{ $rowSpan }}" style="border:1px solid #000; vertical-align:middle; text-align:center; font-size:10px;">
                     {{ $totalTelat ?: '' }}

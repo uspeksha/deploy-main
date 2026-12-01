@@ -174,13 +174,13 @@ class EmployeeImportService
                     'phone.required' => 'Nomor telepon wajib diisi.',
                     'address.required' => 'Alamat wajib diisi.',
                     'departemen.required' => 'Departemen wajib diisi.',
-                    'employment_type.in' => 'Jenis karyawan harus Organik atau Freelance.',
+                    'employment_type.in' => 'Jenis karyawan harus Bulanan atau Mingguan.',
                     'start_date.required' => 'Join Date wajib diisi.',
                     'start_date.before_or_equal' => 'Join Date tidak boleh di masa depan.',
                     'work_location.in' => 'Lokasi kerja harus office atau produksi.',
                     'nik.digits' => 'NIK harus tepat 16 digit.',
                     'bank_name.in' => 'Bank hanya mendukung BCA atau BRI.',
-                    'daily_rate.required_if' => 'Tarif harian wajib diisi untuk karyawan freelance.',
+                    'daily_rate.required_if' => 'Tarif harian wajib diisi untuk karyawan Mingguan.',
                     'daily_rate.integer' => 'Tarif harian harus berupa angka bulat tanpa simbol mata uang.',
                 ]);
                 $rowErrors = $validator->errors()->all();
@@ -282,8 +282,8 @@ class EmployeeImportService
     private function normalizeEmploymentType(?string $value): ?string
     {
         return match (strtolower(trim((string) $value))) {
-            'organik', 'organic' => 'organik',
-            'freelance' => 'freelance',
+            'organik', 'organic', 'bulanan' => 'organik',
+            'freelance', 'mingguan' => 'freelance',
             default => $value === null || trim($value) === '' ? null : strtolower(trim($value)),
         };
     }

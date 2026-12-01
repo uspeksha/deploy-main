@@ -97,8 +97,8 @@
                 <div>
                     <x-input-label for="employee_type" value="Jenis karyawan" />
                     <select id="employee_type" name="employment_type" x-model="employmentType" required class="mt-1 w-full ui-control">
-                        <option value="organik" @selected(old('employment_type', $user->employment_type) === 'organik')>Organik</option>
-                        <option value="freelance" @selected(old('employment_type', $user->employment_type) === 'freelance')>Freelance</option>
+                        <option value="organik" @selected(old('employment_type', $user->employment_type) === 'organik')>Bulanan</option>
+                        <option value="freelance" @selected(old('employment_type', $user->employment_type) === 'freelance')>Mingguan</option>
                     </select>
                     <x-input-error :messages="$errors->get('employment_type')" class="mt-2" />
                 </div>
@@ -134,7 +134,7 @@
                     <x-input-error :messages="$errors->get('bank_account_name')" class="mt-2" />
                 </div>
                 <div x-show="employmentType === 'freelance'" x-cloak>
-                    <x-input-label for="employee_daily_rate" value="Tarif harian freelance (Rp)" />
+                    <x-input-label for="employee_daily_rate" value="Tarif harian Mingguan (Rp)" />
                     <x-text-input id="employee_daily_rate" name="daily_rate" type="number" min="1" max="100000000" x-bind:required="employmentType === 'freelance'" x-bind:disabled="employmentType !== 'freelance'" class="mt-1 w-full ui-control" :value="old('daily_rate', $dailyRate)" />
                     <x-input-error :messages="$errors->get('daily_rate')" class="mt-2" />
                 </div>

@@ -78,7 +78,9 @@ it('previews an Excel file and only creates employee accounts after confirmation
     $this->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
         ->assertOk()
         ->assertSee('1 baris siap dibuat')
-        ->assertSee('Imported Employee');
+        ->assertSee('Imported Employee')
+        ->assertSee('Bulanan')
+        ->assertSee('Mingguan');
 
     $this->post(route('admin.absensi.approval.employees.import.confirm'))
         ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']))
@@ -118,6 +120,27 @@ it('creates freelance salary history from the daily rate column', function () {
     $employee = User::where('email', 'imported.employee@example.com')->firstOrFail();
     expect($employee->employment_type)->toBe('freelance');
     expect($employee->salaryRates()->sole()->daily_rate)->toBe(135000);
+});
+
+it('accepts the displayed employee type names in imports without changing stored types', function () {
+    Mail::fake();
+    config(['mail.default' => 'smtp']);
+    $hrd = User::factory()->create(['role' => 'hrd']);
+
+    $this->actingAs($hrd)
+        ->post(route('admin.absensi.approval.employees.import.preview'), [
+            'employee_file' => employeeImportUpload([
+                'employment_type' => 'Mingguan',
+                'daily_rate' => '135000',
+            ]),
+        ])
+        ->assertRedirect();
+
+    $this->post(route('admin.absensi.approval.employees.import.confirm'))
+        ->assertSessionHas('success');
+
+    expect(User::where('email', 'imported.employee@example.com')->value('employment_type'))
+        ->toBe('freelance');
 });
 
 it('blocks confirmation when any imported row is invalid and creates no partial accounts', function () {

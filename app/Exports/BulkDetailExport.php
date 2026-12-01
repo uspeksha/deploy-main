@@ -47,8 +47,8 @@ class BulkDetailExport implements FromView, ShouldAutoSize, WithTitle
         if (count($uniqueCategories) === 1) {
             $singleCategory = $uniqueCategories[0];
             $categoryLabel = match ($singleCategory) {
-                'organik' => 'KARYAWAN ORGANIK',
-                'freelance' => 'KARYAWAN FREELANCE',
+                'organik' => 'KARYAWAN BULANAN',
+                'freelance' => 'KARYAWAN MINGGUAN',
                 'borongan' => 'KARYAWAN BORONGAN',
                 'magang' => 'KARYAWAN MAGANG',
                 default => 'SEMUA KARYAWAN'
