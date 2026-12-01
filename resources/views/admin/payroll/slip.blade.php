@@ -43,7 +43,7 @@
     <div class="header">
         <img class="logo" src="{{ public_path('images/logo-followme.png') }}" alt="Followme" style="filter: grayscale(1);">
         <div class="brand">FOLLOWME</div>
-        <div class="title">SLIP GAJI KARYAWAN FREELANCE</div>
+        <div class="title">SLIP GAJI KARYAWAN MINGGUAN</div>
     </div>
 
     <table class="meta">
@@ -54,7 +54,7 @@
     <div class="section">IDENTITAS KARYAWAN</div>
     <table class="identity">
         <tr><th style="width: 25%">ID Karyawan</th><td>{{ $item->employee_id ?? '-' }}</td><th style="width: 25%">Nama</th><td>{{ $item->employee_name }}</td></tr>
-        <tr><th>Jenis Karyawan</th><td>{{ ucfirst($item->employment_type) }}</td><th>Departemen</th><td>{{ $item->department ?? '-' }}</td></tr>
+        <tr><th>Jenis Karyawan</th><td>{{ \App\Models\User::employmentTypeLabel($item->employment_type) }}</td><th>Departemen</th><td>{{ $item->department ?? '-' }}</td></tr>
     </table>
 
     <div class="section">PENDAPATAN</div>

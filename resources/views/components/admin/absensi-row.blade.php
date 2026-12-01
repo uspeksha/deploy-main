@@ -4,7 +4,7 @@
     $userId = $daily['user']->id;
     $belumAbsen = !$daily['check_in_time'] && str_contains($daily['status'] ?? '', 'Belum');
 
-    // 🔥 HITUNG TOTAL TELAT + ALPHA BULAN INI (Kecuali Organik jika memang flexible, tapi sesuaikan dengan logic asli per tabel)
+    // 🔥 HITUNG TOTAL TELAT + ALPHA BULAN INI (Kecuali Bulanan jika memang flexible, tapi sesuaikan dengan logic asli per tabel)
     $telatCount = \App\Models\Absensi::where('user_id', $userId)
         ->whereMonth('check_in_at', now()->month)
         ->whereYear('check_in_at', now()->year)
@@ -39,13 +39,7 @@
         }
     }
 
-    $badgeTypeLabel = match($type) {
-        'organik' => 'Organik',
-        'freelance' => 'Freelance',
-        'borongan' => 'Borongan',
-        'magang' => 'Magang',
-        default => ucfirst($type)
-    };
+    $badgeTypeLabel = \App\Models\User::employmentTypeLabel($type);
 @endphp
 
 <tr class="transition-colors {{ $belumAbsen ? 'bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 border-l-4 border-red-500' : 'hover:bg-gray-50 dark:hover:bg-gray-700/50' }}">

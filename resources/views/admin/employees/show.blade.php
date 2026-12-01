@@ -27,11 +27,7 @@
             'produksi' => 'Produksi',
             default => 'Belum diisi',
         };
-        $employmentType = match ($user->employment_type) {
-            'organik' => 'Organik',
-            'freelance' => 'Freelance',
-            default => ucfirst($user->employment_type ?? 'Belum diisi'),
-        };
+        $employmentType = \App\Models\User::employmentTypeLabel($user->employment_type);
         $address = $user->profile?->address ?: $user->address;
     @endphp
 
@@ -99,7 +95,7 @@
                     'Cabang' => $user->branch?->name,
                     'Jabatan' => $user->position?->name,
                     'Lokasi kerja' => $workLocation,
-                    'Tarif harian freelance' => $user->employment_type === 'freelance'
+                    'Tarif harian Mingguan' => $user->employment_type === 'freelance'
                         ? 'Rp '.number_format($dailyRate, 0, ',', '.')
                         : null,
                     'Status PTKP' => $user->profile?->ptkpStatus?->code,
@@ -115,7 +111,7 @@
                 <h4 class="font-semibold text-gray-900 dark:text-white">Riwayat kerja</h4>
                 @forelse ($user->employmentHistories->sortByDesc('start_date') as $history)
                     <div class="mt-3 rounded-lg bg-gray-50 p-4 dark:bg-gray-900/40">
-                        <p class="font-medium text-gray-900 dark:text-white">{{ ucfirst($history->employment_type) }}</p>
+                        <p class="font-medium text-gray-900 dark:text-white">{{ \App\Models\User::employmentTypeLabel($history->employment_type) }}</p>
                         <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
                             {{ $history->start_date?->format('d/m/Y') ?? '—' }}
                             &ndash;

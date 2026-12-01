@@ -7,7 +7,7 @@
                         <i class="fas fa-file-invoice-dollar"></i>
                     </span>
                     <div>
-                        <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Payroll Freelance</h2>
+                        <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Payroll Mingguan</h2>
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Rekap payroll dari data absensi valid, siap diunduh langsung.</p>
                     </div>
                 </div>
@@ -308,7 +308,7 @@
 
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         @foreach ([
-                            ['label' => 'Hari Kerja Freelance', 'value' => number_format((int) $selectedPeriod->items()->sum('work_days'))],
+                            ['label' => 'Hari Kerja Mingguan', 'value' => number_format((int) $selectedPeriod->items()->sum('work_days'))],
                             ['label' => 'Total Gaji Kotor', 'value' => $money($totals['gross_pay'])],
                             ['label' => 'Total Potongan', 'value' => $money((int) $totals['late_deduction'] + (int) $totals['other_deductions'])],
                             ['label' => 'Total Gaji Bersih', 'value' => $money($totals['net_pay'])],
@@ -374,7 +374,7 @@
                                                 <div class="font-semibold text-gray-900 dark:text-white">{{ $item->employee_name }}</div>
                                                 <div class="text-xs text-gray-500">{{ $item->employee_id ?? '-' }}</div>
                                             </td>
-                                            <td class="px-3 py-3 text-gray-600 dark:text-gray-300">{{ ucfirst($item->employment_type) }}<br>{{ $item->department ?? '-' }}</td>
+                                            <td class="px-3 py-3 text-gray-600 dark:text-gray-300">{{ \App\Models\User::employmentTypeLabel($item->employment_type) }}<br>{{ $item->department ?? '-' }}</td>
                                             <td class="px-3 py-3">{{ $item->work_days }}</td>
                                             <td class="px-3 py-3 whitespace-nowrap">
                                                 {{ is_numeric($item->currentDailyRate()) ? $money($item->currentDailyRate()) : $item->currentDailyRate() }}

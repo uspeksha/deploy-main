@@ -57,7 +57,7 @@ class HrMasterDataController extends Controller
             'payroll-components' => [
                 'model' => PayrollComponent::class,
                 'label' => 'Komponen Payroll',
-                'description' => 'Kelola katalog komponen pendapatan dan potongan. Katalog ini belum otomatis mengubah perhitungan payroll freelance.',
+                'description' => 'Kelola katalog komponen pendapatan dan potongan. Katalog ini belum otomatis mengubah perhitungan payroll Mingguan.',
                 'warning' => 'Aktivasi komponen hanya mencatat konfigurasi katalog; formula payroll produksi tetap mengikuti perhitungan yang sudah berjalan.',
                 'columns' => ['code' => 'Kode', 'name' => 'Nama', 'type' => 'Jenis', 'calc_type' => 'Metode', 'is_active' => 'Aktif'],
                 'with' => [],

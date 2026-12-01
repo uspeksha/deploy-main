@@ -103,8 +103,8 @@ class AbsensiRekapExport implements FromCollection, WithColumnWidths, WithHeadin
     {
         $monthName = Carbon::createFromFormat('!m', $this->month)->translatedFormat('F');
         $typeLabel = match ($this->type) {
-            'organik' => 'Karyawan Organik',
-            'freelance' => 'Karyawan Freelance',
+            'organik' => 'Karyawan Bulanan',
+            'freelance' => 'Karyawan Mingguan',
             'borongan' => 'Karyawan Borongan',
             'magang' => 'Karyawan Magang',
             default => 'Semua Karyawan'
