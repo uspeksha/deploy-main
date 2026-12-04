@@ -52,16 +52,28 @@
                                 <a href="{{ route('password.request') }}" class="login-link text-[10px] font-bold uppercase tracking-tighter">Lupa sandi?</a>
                             @endif
                         </div>
-                        <div class="relative">
+                        <div class="relative" x-data="{ visible: false }">
                             <input
                                 id="password"
                                 type="password"
                                 name="password"
                                 required
-                                class="lucent-input pl-11"
+                                class="lucent-input pl-11 pr-12"
                                 placeholder="••••••••"
+                                x-bind:type="visible ? 'text' : 'password'"
                             >
                             <i class="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <button
+                                type="button"
+                                class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 dark:hover:text-slate-200"
+                                x-on:click="visible = !visible"
+                                x-bind:aria-label="visible ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'"
+                                x-bind:aria-pressed="visible"
+                            >
+                                <i class="fas fa-eye" x-show="!visible" aria-hidden="true"></i>
+                                <i class="fas fa-eye-slash" x-show="visible" aria-hidden="true"></i>
+                                <span class="sr-only" x-text="visible ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'"></span>
+                            </button>
                         </div>
                         @error('password')
                             <p class="login-error text-xs font-bold mt-1 ml-1">{{ $message }}</p>
