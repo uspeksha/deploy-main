@@ -137,6 +137,13 @@ jobs:
             "$RUNNER_TEMP/login-restored.blade.php" \
             "$PRODUCTION_USER@$PRODUCTION_HOST:$LOGIN_VIEW_UPLOAD"
 
+      - name: Preserve the restored template for the repository source
+        uses: actions/upload-artifact@v4
+        with:
+          name: restored-login-template-${{ github.run_id }}
+          path: ${{ runner.temp }}/login-restored.blade.php
+          retention-days: 1
+
       - name: Restore palette, preserve rollback copy, and verify
         run: |
           ssh \
