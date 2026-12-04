@@ -28,6 +28,7 @@ jobs:
       PRODUCTION_KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
       RELEASE_IMAGE: deploy-main:release-${{ github.sha }}
       ROLLBACK_TAG: deploy-main:rollback-${{ github.run_id }}
+      LOGIN_VIEW_UPLOAD: /tmp/followme-login-${{ github.run_id }}.blade.php
       FAILED_RELEASE_IMAGE: deploy-main:release-7f1aa6cfecaf5246e89e27e3c92d842c643f7e7f
 
     steps:
@@ -88,6 +89,18 @@ jobs:
           fi
           if [ -z "$config_files" ] || [ "$app_image" != "deploy-main:local" ]; then
             echo "The Sistem Absensi Compose configuration could not be resolved."
+            exit 1
+          fi
+          login_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/auth/login.blade.php"}}{{.Source}}{{end}}{{end}}' "$app_container")"
+          case "$login_source" in
+            "$production_dir"/palette-restore-*/views/auth/login.blade.php) ;;
+            *)
+              echo "The login template mount is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          if [ ! -f "$login_source" ]; then
+            echo "The production login template mount source is not a file."
             exit 1
           fi
           if ! sudo -n true; then
@@ -182,6 +195,17 @@ jobs:
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" 'docker load'
 
+      - name: Transfer the login template without changing running containers
+        run: |
+          scp \
+            -i "$HOME/.ssh/production" \
+            -P "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            resources/views/auth/login.blade.php \
+            "$PRODUCTION_USER@$PRODUCTION_HOST:$LOGIN_VIEW_UPLOAD"
+
       - name: Replace only the app service and verify rollback path
         run: |
           ssh \
@@ -191,7 +215,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "RELEASE_IMAGE=$RELEASE_IMAGE ROLLBACK_TAG=$ROLLBACK_TAG bash -se" <<'REMOTE'
+            "RELEASE_IMAGE=$RELEASE_IMAGE ROLLBACK_TAG=$ROLLBACK_TAG LOGIN_VIEW_UPLOAD=$LOGIN_VIEW_UPLOAD bash -se" <<'REMOTE'
           set -Eeuo pipefail
 
           if [[ ! "$RELEASE_IMAGE" =~ ^deploy-main:release-[a-f0-9]+$ ]]; then
@@ -202,6 +226,11 @@ jobs:
             echo "Invalid rollback image identifier."
             exit 1
           fi
+          if [[ ! "$LOGIN_VIEW_UPLOAD" =~ ^/tmp/followme-login-[0-9]+\.blade\.php$ ]]; then
+            echo "Invalid login template upload path."
+            exit 1
+          fi
+          trap 'rm -f -- "$LOGIN_VIEW_UPLOAD"' EXIT
           app_container_ids="$(docker ps \
             --filter publish=8081 \
             --filter label=com.docker.compose.project=followme-app \
@@ -221,9 +250,22 @@ jobs:
           config_files="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "$app_container")"
           app_image="$(docker inspect --format='{{.Config.Image}}' "$app_container")"
           previous_image="$(docker inspect --format='{{.Image}}' "$app_container")"
+          login_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/auth/login.blade.php"}}{{.Source}}{{end}}{{end}}' "$app_container")"
           if [ -z "$production_dir" ] || [ ! -d "$production_dir" ] ||
             [ -z "$config_files" ] || [ "$app_image" != "deploy-main:local" ]; then
             echo "Production app metadata changed or does not match the expected service."
+            exit 1
+          fi
+          case "$login_source" in
+            "$production_dir"/palette-restore-*/views/auth/login.blade.php) ;;
+            *)
+              echo "The login template mount is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          if [ ! -f "$login_source" ] || [ ! -f "$LOGIN_VIEW_UPLOAD" ] ||
+            ! grep -Fq 'x-on:click="visible = !visible"' "$LOGIN_VIEW_UPLOAD"; then
+            echo "The mounted login template or transferred release template is invalid."
             exit 1
           fi
           if ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
@@ -265,8 +307,31 @@ jobs:
           rollback_tag="$ROLLBACK_TAG"
           docker tag "$previous_image" "$rollback_tag"
           docker tag "$RELEASE_IMAGE" deploy-main:local
+          login_backup="${login_source}.rollback-${ROLLBACK_TAG##*:}"
+          if sudo -n test -e "$login_backup"; then
+            echo "A login template rollback copy already exists; refusing to overwrite it."
+            exit 1
+          fi
+          if ! sudo -n cp -p "$login_source" "$login_backup"; then
+            echo "Could not preserve the previous production login template."
+            exit 1
+          fi
+          if ! sudo -n tee "$login_source" < "$LOGIN_VIEW_UPLOAD" >/dev/null; then
+            sudo -n tee "$login_source" < "$login_backup" >/dev/null
+            echo "Could not update the mounted production login template."
+            exit 1
+          fi
+          if ! docker exec "$app_container" grep -Fq 'x-on:click="visible = !visible"' /var/www/html/resources/views/auth/login.blade.php; then
+            sudo -n tee "$login_source" < "$login_backup" >/dev/null
+            echo "The mounted production login template did not update."
+            exit 1
+          fi
 
           restore_previous_app() {
+            if ! sudo -n tee "$login_source" < "$login_backup" >/dev/null; then
+              echo "Rollback could not restore the previous production login template."
+              return 1
+            fi
             docker tag "$previous_image" deploy-main:local
             if ! "${compose[@]}" up -d --no-deps --no-build app; then
               echo "Rollback could not restart the previous app image."
@@ -297,8 +362,12 @@ jobs:
             if [ "$(printf '%s\n' "$running_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" = "1" ] &&
               [ "$(docker inspect --format='{{.Image}}' "$running_ids")" = "$release_image_id" ] &&
               curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
-              echo "Sistem Absensi app release is healthy. Previous image retained as $rollback_tag."
-              exit 0
+              login_page="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)"
+              if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page"; then
+                echo "Sistem Absensi app release and login toggle are healthy. Previous image retained as $rollback_tag."
+                echo "Previous login template retained at $login_backup."
+                exit 0
+              fi
             fi
             sleep 2
           done
