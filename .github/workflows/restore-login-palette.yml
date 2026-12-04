@@ -1,0 +1,235 @@
+name: Restore Sistem Absensi login palette
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_deploy_run_id:
+        description: Deployment run that retained the original login template
+        required: true
+        type: string
+        default: '47281862408'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sistem-absensi-production
+  cancel-in-progress: false
+
+jobs:
+  restore-login:
+    name: Restore only the production login template
+    runs-on: ubuntu-latest
+    env:
+      PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+      PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+      PRODUCTION_SSH_PORT: ${{ secrets.PRODUCTION_SSH_PORT }}
+      PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+      PRODUCTION_KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+      SOURCE_DEPLOY_RUN_ID: ${{ inputs.source_deploy_run_id }}
+      LOGIN_VIEW_UPLOAD: /tmp/followme-login-restore-${{ github.run_id }}.blade.php
+      ROLLBACK_SUFFIX: palette-restore-${{ github.run_id }}
+
+    steps:
+      - name: Validate deployment configuration
+        run: |
+          missing=0
+          if [ -z "$PRODUCTION_HOST" ]; then echo "Missing PRODUCTION_HOST"; missing=1; fi
+          if [ -z "$PRODUCTION_USER" ]; then echo "Missing PRODUCTION_USER"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_PORT" ]; then echo "Missing PRODUCTION_SSH_PORT"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_KEY" ]; then echo "Missing PRODUCTION_SSH_KEY"; missing=1; fi
+          if [ -z "$PRODUCTION_KNOWN_HOSTS" ]; then echo "Missing PRODUCTION_KNOWN_HOSTS"; missing=1; fi
+          if [[ ! "$SOURCE_DEPLOY_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Invalid source deployment run ID."
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRODUCTION_SSH_KEY" > "$HOME/.ssh/production"
+          printf '%s\n' "$PRODUCTION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
+
+      - name: Read the retained original login template
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "SOURCE_DEPLOY_RUN_ID=$SOURCE_DEPLOY_RUN_ID bash -se" \
+            > "$RUNNER_TEMP/login-original.blade.php" <<'REMOTE'
+          set -Eeuo pipefail
+
+          app_container_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_container_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one running Sistem Absensi app; refusing."
+            exit 1
+          fi
+          app_container="$app_container_ids"
+          if [ "$(docker port "$app_container" 80/tcp)" != "127.0.0.1:8081" ]; then
+            echo "Production app is not bound exclusively to 127.0.0.1:8081; refusing."
+            exit 1
+          fi
+          if ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+            echo "Production app is not healthy; refusing."
+            exit 1
+          fi
+          login_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/auth/login.blade.php"}}{{.Source}}{{end}}{{end}}' "$app_container")"
+          production_dir="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$app_container")"
+          case "$login_source" in
+            "$production_dir"/palette-restore-*/views/auth/login.blade.php) ;;
+            *)
+              echo "The login template mount is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          if [ ! -f "$login_source" ]; then
+            echo "The mounted login template is missing."
+            exit 1
+          fi
+          if ! docker exec "$app_container" grep -Fq 'x-on:click="visible = !visible"' /var/www/html/resources/views/auth/login.blade.php; then
+            echo "The current login toggle is not present; refusing to change production."
+            exit 1
+          fi
+
+          original="${login_source}.rollback-rollback-${SOURCE_DEPLOY_RUN_ID}"
+          if ! sudo -n test -f "$original"; then
+            echo "The retained original login template does not exist."
+            exit 1
+          fi
+          if sudo -n grep -Fq 'x-on:click="visible = !visible"' "$original"; then
+            echo "The retained source is not the pre-toggle login template."
+            exit 1
+          fi
+          if ! sudo -n grep -Fq 'id="password"' "$original"; then
+            echo "The retained login template does not contain the expected password field."
+            exit 1
+          fi
+          sudo -n cat "$original"
+          REMOTE
+
+      - name: Reapply only the eye toggle to the retained template
+        run: |
+          node scripts/add-login-password-visibility.mjs \
+            "$RUNNER_TEMP/login-original.blade.php" \
+            "$RUNNER_TEMP/login-restored.blade.php"
+          grep -Fq 'x-on:click="visible = !visible"' "$RUNNER_TEMP/login-restored.blade.php"
+          scp \
+            -i "$HOME/.ssh/production" \
+            -P "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$RUNNER_TEMP/login-restored.blade.php" \
+            "$PRODUCTION_USER@$PRODUCTION_HOST:$LOGIN_VIEW_UPLOAD"
+
+      - name: Restore palette, preserve rollback copy, and verify
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "SOURCE_DEPLOY_RUN_ID=$SOURCE_DEPLOY_RUN_ID LOGIN_VIEW_UPLOAD=$LOGIN_VIEW_UPLOAD ROLLBACK_SUFFIX=$ROLLBACK_SUFFIX bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+
+          if [[ ! "$SOURCE_DEPLOY_RUN_ID" =~ ^[0-9]+$ ]] ||
+            [[ ! "$LOGIN_VIEW_UPLOAD" =~ ^/tmp/followme-login-restore-[0-9]+\.blade\.php$ ]] ||
+            [[ ! "$ROLLBACK_SUFFIX" =~ ^palette-restore-[0-9]+$ ]]; then
+            echo "Invalid login restoration parameters."
+            exit 1
+          fi
+          trap 'rm -f -- "$LOGIN_VIEW_UPLOAD"' EXIT
+
+          app_container_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_container_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Production app target changed; refusing."
+            exit 1
+          fi
+          app_container="$app_container_ids"
+          if [ "$(docker port "$app_container" 80/tcp)" != "127.0.0.1:8081" ]; then
+            echo "Production app port binding changed; refusing."
+            exit 1
+          fi
+          login_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/auth/login.blade.php"}}{{.Source}}{{end}}{{end}}' "$app_container")"
+          production_dir="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$app_container")"
+          case "$login_source" in
+            "$production_dir"/palette-restore-*/views/auth/login.blade.php) ;;
+            *)
+              echo "The login template mount changed; refusing."
+              exit 1
+              ;;
+          esac
+          original="${login_source}.rollback-rollback-${SOURCE_DEPLOY_RUN_ID}"
+          rollback="${login_source}.rollback-${ROLLBACK_SUFFIX}"
+          if ! sudo -n test -f "$original" || sudo -n test -e "$rollback" ||
+            [ ! -f "$LOGIN_VIEW_UPLOAD" ] ||
+            ! grep -Fq 'x-on:click="visible = !visible"' "$LOGIN_VIEW_UPLOAD"; then
+            echo "The retained source, rollback path, or restored template is invalid."
+            exit 1
+          fi
+          if ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+            echo "Production health check failed; refusing."
+            exit 1
+          fi
+          if ! docker exec "$app_container" php artisan --version >/dev/null; then
+            echo "Could not verify the production Laravel app; refusing."
+            exit 1
+          fi
+
+          if ! sudo -n cp -p "$login_source" "$rollback"; then
+            echo "Could not preserve the current production login template."
+            exit 1
+          fi
+          restore_current_template() {
+            sudo -n tee "$login_source" < "$rollback" >/dev/null
+            docker exec "$app_container" php artisan view:clear >/dev/null
+          }
+          if ! sudo -n tee "$login_source" < "$LOGIN_VIEW_UPLOAD" >/dev/null; then
+            restore_current_template
+            echo "Could not restore the original login palette."
+            exit 1
+          fi
+          if ! docker exec "$app_container" php artisan view:clear >/dev/null; then
+            restore_current_template
+            echo "Could not refresh compiled login views; restored the previous template."
+            exit 1
+          fi
+
+          for attempt in $(seq 1 10); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null &&
+              docker exec "$app_container" grep -Fq 'x-on:click="visible = !visible"' /var/www/html/resources/views/auth/login.blade.php; then
+              login_page="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)"
+              if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page"; then
+                echo "Original production login palette restored; eye toggle preserved."
+                echo "Previous template retained at $rollback."
+                exit 0
+              fi
+            fi
+            sleep 2
+          done
+
+          restore_current_template
+          echo "Login verification failed; restored the previous production template."
+          exit 1
+          REMOTE
