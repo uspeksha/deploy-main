@@ -56,6 +56,7 @@
                             <input
                                 id="password"
                                 type="password"
+                                x-bind:type="visible ? 'text' : 'password'"
                                 name="password"
                                 required
                                 class="lucent-input pl-11 pr-12"

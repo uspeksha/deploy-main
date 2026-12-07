@@ -55,7 +55,10 @@ it('lets HRD create an active employee account and emails temporary credentials'
         ->and($employee->getRawOriginal('phone'))->not->toBe('081234567890')
         ->and($employee->getRawOriginal('address'))->not->toBe('Jl. Merdeka No. 1, Jakarta');
 
-    $this->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'organik',
+    ]))
         ->assertOk()
         ->assertSee($employee->name)
         ->assertSee($employee->id_karyawan)
@@ -79,6 +82,23 @@ it('lets HRD create an active employee account and emails temporary credentials'
         ->assertJsonPath('user.id', $employee->id)
         ->assertJsonMissingPath('user.nik')
         ->assertJsonMissingPath('user.bank_account_number');
+});
+
+it('normalizes mixed-case email addresses when HRD creates an employee account', function () {
+    Mail::fake();
+    config(['mail.default' => 'smtp']);
+    $hrd = User::factory()->create(['role' => 'hrd']);
+
+    $this->actingAs($hrd)
+        ->post(route('admin.absensi.approval.employees.store'), employeeAccountPayload([
+            'email' => 'New.Employee@Example.COM',
+        ]))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $employee = User::where('email', 'new.employee@example.com')->firstOrFail();
+    expect($employee->email)->toBe('new.employee@example.com');
+    Mail::assertSent(EmployeeRegistrationMail::class, fn (EmployeeRegistrationMail $mail) => $mail->hasTo($employee->email));
 });
 
 it('keeps an account inactive if email fails and lets HRD resend credentials', function () {
@@ -115,6 +135,8 @@ it('keeps an account inactive if email fails and lets HRD resend credentials', f
 });
 
 it('records the starting freelance rate and adds salary changes without deleting history', function () {
+    $this->travelTo(now()->setTime(10, 30));
+
     Mail::fake();
     config(['mail.default' => 'smtp']);
     $hrd = User::factory()->create(['role' => 'hrd']);
@@ -132,29 +154,29 @@ it('records the starting freelance rate and adds salary changes without deleting
         ->and($employee->dailyRateAt())->toBe(135000);
 
     $firstRate = $employee->salaryRates()->firstOrFail();
-    $effectiveAt = $firstRate->effective_at->copy()->addDay()->format('Y-m-d\TH:i');
-
+    $this->travelTo(now()->addSecond());
     $this->post(route('admin.absensi.approval.employees.salary-rates.store', $employee), [
         'daily_rate' => 150000,
-        'effective_at' => $effectiveAt,
     ])
         ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']))
         ->assertSessionHas('success');
 
     expect($employee->salaryRates()->count())->toBe(2)
         ->and($employee->dailyRateAt($firstRate->effective_at))->toBe(135000)
-        ->and($employee->dailyRateAt($effectiveAt))->toBe(150000);
+        ->and($employee->dailyRateAt())->toBe(150000);
 
+    $this->travelTo(now()->addSecond());
     $this->post(route('admin.absensi.approval.employees.salary-rates.store', $employee), [
         'daily_rate' => 160000,
-        'effective_at' => $firstRate->effective_at->copy()->addHours(1)->format('Y-m-d\TH:i'),
-    ])->assertSessionHasErrors('effective_at');
+    ])->assertSessionHas('success');
+
+    expect($employee->salaryRates()->count())->toBe(3)
+        ->and($employee->dailyRateAt())->toBe(160000);
 
     $admin = User::factory()->create(['role' => 'admin']);
     $this->actingAs($admin)
         ->post(route('admin.absensi.approval.employees.salary-rates.store', $employee), [
             'daily_rate' => 160000,
-            'effective_at' => now()->addYear()->format('Y-m-d\TH:i'),
         ])
         ->assertForbidden();
 });

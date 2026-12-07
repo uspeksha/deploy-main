@@ -4,7 +4,7 @@
     $userId = $daily['user']->id;
     $belumAbsen = !$daily['check_in_time'] && str_contains($daily['status'] ?? '', 'Belum');
 
-    // 🔥 HITUNG TOTAL TELAT + ALPHA BULAN INI (Kecuali Organik jika memang flexible, tapi sesuaikan dengan logic asli per tabel)
+    // 🔥 HITUNG TOTAL TELAT + ALPHA BULAN INI (Kecuali Bulanan jika memang flexible, tapi sesuaikan dengan logic asli per tabel)
     $telatCount = \App\Models\Absensi::where('user_id', $userId)
         ->whereMonth('check_in_at', now()->month)
         ->whereYear('check_in_at', now()->year)

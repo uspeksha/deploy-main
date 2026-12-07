@@ -290,7 +290,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
         'employee_page' => 2,
     ]), [
         'name' => 'Nama Diperbarui',
-        'email' => $employee->email,
+        'email' => strtoupper($employee->email),
         'id_karyawan' => 'EMP-UPDATED',
         'phone' => '081111111111',
         'address' => 'Alamat baru',
@@ -310,6 +310,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
     ]));
 
     expect($employee->fresh()->name)->toBe('Nama Diperbarui')
+        ->and($employee->fresh()->email)->toBe(strtolower($employee->email))
         ->and($employee->fresh()->id_karyawan)->toBe('EMP-UPDATED')
         ->and($employee->fresh()->phone)->toBe('081111111111')
         ->and($employee->fresh()->bank_name)->toBe('BRI')
@@ -538,6 +539,8 @@ it('shows the employee selected profile photo in the HRD list', function () {
 });
 
 it('records freelance rate changes from the employee edit form', function () {
+    $this->travelTo(now()->setTime(10, 30));
+
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = employeeManagementUser([
         'employment_type' => 'freelance',
@@ -549,7 +552,6 @@ it('records freelance rate changes from the employee edit form', function () {
         'recorded_by' => $hrd->id,
     ]);
 
-    $effectiveAt = now()->addDay()->format('Y-m-d\TH:i');
     $this->actingAs($hrd)
         ->put(route('admin.employees.update', $employee), [
             'name' => $employee->name,
@@ -572,8 +574,28 @@ it('records freelance rate changes from the employee edit form', function () {
             'employee_type' => 'freelance',
         ]));
 
-    expect($employee->salaryRates()->count())->toBe(2)
-        ->and($employee->dailyRateAt($effectiveAt))->toBe(150000);
+    $this->travelTo(now()->addSecond());
+    $this->put(route('admin.employees.update', $employee), [
+        'name' => $employee->name,
+        'email' => $employee->email,
+        'id_karyawan' => $employee->id_karyawan,
+        'phone' => $employee->phone,
+        'address' => $employee->address,
+        'departemen' => 'Operasional',
+        'employment_type' => 'freelance',
+        'work_location' => 'office',
+        'nik' => $employee->nik,
+        'bank_name' => 'BCA',
+        'bank_account_number' => $employee->bank_account_number,
+        'bank_account_name' => $employee->bank_account_name,
+        'daily_rate' => 160000,
+    ])
+        ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']));
+
+    expect($employee->salaryRates()->count())->toBe(3)
+        ->and($employee->dailyRateAt())->toBe(160000)
+        ->and($employee->salaryRates()->orderByDesc('id')->value('effective_at'))
+        ->toEqual(now());
 });
 
 it('makes a freelance rate entered in the edit form effective immediately', function () {

@@ -9,7 +9,6 @@ use App\Models\Department;
 use App\Models\Position;
 use App\Models\PtkpStatus;
 use App\Models\User;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -99,7 +98,6 @@ class EmployeeController extends Controller
         return view('admin.employees.edit', [
             'user' => $user,
             'dailyRate' => $user->dailyRateAt(),
-            'nextEffectiveAt' => $nextEffectiveAt,
             'employeeListQuery' => $this->employeeListQuery($request),
             'branches' => Branch::query()->orderBy('name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
@@ -117,10 +115,15 @@ class EmployeeController extends Controller
         $this->ensureHrd();
         abort_unless($user->role === 'user', 404);
 
+        $email = $request->input('email');
+        if (is_string($email)) {
+            $request->merge(['email' => mb_strtolower(trim($email))]);
+        }
+
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'max:255'],
             'gender' => ['nullable', 'in:male,female'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'id_karyawan' => ['required', 'string', 'max:255', Rule::unique('users', 'id_karyawan')->ignore($user->id)],
             'phone' => ['required', 'string', 'max:30'],
             'address' => ['required', 'string', 'max:1000'],
@@ -141,7 +144,6 @@ class EmployeeController extends Controller
             'bank_account_number' => ['required', 'string', 'max:40'],
             'bank_account_name' => ['required', 'string', 'max:255'],
             'daily_rate' => ['required_if:employment_type,freelance', 'nullable', 'integer', 'min:1', 'max:100000000'],
-            'effective_at' => ['required_if:employment_type,freelance', 'nullable', 'date_format:Y-m-d\TH:i'],
         ]);
 
         if ($validator->fails()) {
@@ -187,25 +189,9 @@ class EmployeeController extends Controller
             }
         }
 
-        $latestRate = $user->salaryRates()->latest('effective_at')->first();
         $saveDailyRate = $dailyRate !== null
             && ($user->employment_type !== 'freelance'
-                || ! $latestRate
-                || (int) $latestRate->daily_rate !== (int) $dailyRate);
-
-        if ($saveDailyRate && $latestRate && $effectiveAt->lessThanOrEqualTo($latestRate->effective_at)) {
-            return redirect()
-                ->route('admin.employees.edit', ['user' => $user] + $this->employeeListQuery($request))
-                ->withErrors(['effective_at' => 'Tanggal berlaku harus setelah perubahan tarif terakhir.'])
-                ->withInput($request->except([
-                    'nik',
-                    'phone',
-                    'address',
-                    'bank_name',
-                    'bank_account_number',
-                    'bank_account_name',
-                ]));
-        }
+                || $user->dailyRateAt() !== (int) $dailyRate);
 
         DB::transaction(function () use ($user, $validated, $employmentTypeChanged, $employmentStartDate, $saveDailyRate, $dailyRate, $effectiveAt): void {
             if ($employmentTypeChanged) {

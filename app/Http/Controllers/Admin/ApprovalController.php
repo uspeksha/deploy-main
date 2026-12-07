@@ -361,10 +361,15 @@ class ApprovalController extends Controller
     ) {
         abort_unless(auth()->user()->role === 'hrd', 403);
 
+        $email = $request->input('email');
+        if (is_string($email)) {
+            $request->merge(['email' => mb_strtolower(trim($email))]);
+        }
+
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'max:255'],
             'gender' => ['nullable', 'in:male,female'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'id_karyawan' => ['required', 'string', 'max:255', 'unique:users,id_karyawan'],
             'phone' => ['required', 'string', 'max:30'],
             'address' => ['required', 'string', 'max:1000'],
@@ -458,16 +463,8 @@ class ApprovalController extends Controller
 
         $validated = $request->validate([
             'daily_rate' => ['required', 'integer', 'min:1', 'max:100000000'],
-            'effective_at' => ['required', 'date_format:Y-m-d\TH:i'],
         ]);
-        $effectiveAt = Carbon::createFromFormat('Y-m-d\TH:i', $validated['effective_at']);
-        $latestRate = $user->salaryRates()->latest('effective_at')->first();
-
-        if ($latestRate && $effectiveAt->lessThanOrEqualTo($latestRate->effective_at)) {
-            return back()
-                ->withErrors(['effective_at' => 'Tanggal berlaku harus setelah perubahan gaji terakhir.'])
-                ->withInput($request->except(['daily_rate']));
-        }
+        $effectiveAt = $user->nextSalaryRateEffectiveAt();
 
         $user->salaryRates()->create([
             'daily_rate' => $validated['daily_rate'],
