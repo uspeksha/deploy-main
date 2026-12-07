@@ -74,10 +74,15 @@ class AbsensiAdminController extends Controller
         return $this->indexFreelanceDashboard($request);
     }
 
+    public function reports(Request $request)
+    {
+        return $this->indexFreelanceDashboard($request, true);
+    }
+
     /**
-     * Build the freelance attendance dashboard.
+     * Build the attendance dashboard or its detailed analytics view.
      */
-    private function indexFreelanceDashboard(Request $request)
+    private function indexFreelanceDashboard(Request $request, bool $showReports = false)
     {
         $filters = $request->validate([
             'month' => ['sometimes', 'integer', 'between:1,12'],
@@ -286,6 +291,16 @@ class AbsensiAdminController extends Controller
             + Loan::query()->where('status', Loan::STATUS_PENDING)->count();
 
         usort($dailyStatusesFreelance, fn ($a, $b) => strcasecmp($a['user']->name, $b['user']->name));
+
+        if ($showReports) {
+            return view('admin.absensi.reports', compact(
+                'month',
+                'year',
+                'dailyStatusesFreelance',
+                'employeeGenderStats',
+                'employeeRankings',
+            ));
+        }
 
         return view('admin.absensi.index', compact(
             'month',

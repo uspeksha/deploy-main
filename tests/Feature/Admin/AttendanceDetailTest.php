@@ -87,6 +87,28 @@ it('excludes inactive freelance accounts and their attendance from the active da
         ->assertViewHas('totalHadir', 0);
 });
 
+it('serves dedicated attendance analytics separately from the dashboard', function () {
+    $hrd = User::factory()->create([
+        'role' => 'hrd',
+        'registration_status' => 'approved',
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.absensi.reports'))
+        ->assertOk()
+        ->assertViewIs('admin.absensi.reports')
+        ->assertSee('Analitik &amp; Rekap Absensi', false)
+        ->assertSee('Statistik Karyawan')
+        ->assertSee('Karyawan Mingguan')
+        ->assertDontSee('Perlu ditindaklanjuti');
+
+    $this->get(route('admin.absensi.index'))
+        ->assertOk()
+        ->assertViewIs('admin.absensi.index')
+        ->assertSee('Perlu ditindaklanjuti')
+        ->assertDontSee('Analitik &amp; Rekap Absensi', false);
+});
+
 it('applies a valid custom date range to attendance details and their summary', function () {
     $hrd = User::factory()->create([
         'role' => 'hrd',

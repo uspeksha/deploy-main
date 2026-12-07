@@ -16,6 +16,7 @@ function employeeAccountPayload(array $overrides = []): array
         'address' => 'Jl. Merdeka No. 1, Jakarta',
         'departemen' => 'Operasional',
         'employment_type' => 'organik',
+        'start_date' => now()->subYear()->toDateString(),
         'work_location' => 'office',
         'nik' => '1234567890123456',
         'bank_name' => 'BCA',
@@ -47,12 +48,17 @@ it('lets HRD create an active employee account and emails temporary credentials'
         ->and($employee->bank_name)->toBe('BCA')
         ->and(Hash::check('password', $employee->password))->toBeFalse()
         ->and($employee->nik)->toBe('1234567890123456');
+    expect($employee->employmentHistories()->sole()->start_date->toDateString())
+        ->toBe(now()->subYear()->toDateString());
 
     expect($employee->getRawOriginal('nik'))->not->toBe('1234567890123456')
         ->and($employee->getRawOriginal('phone'))->not->toBe('081234567890')
         ->and($employee->getRawOriginal('address'))->not->toBe('Jl. Merdeka No. 1, Jakarta');
 
-    $this->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'organik',
+    ]))
         ->assertOk()
         ->assertSee($employee->name)
         ->assertSee($employee->id_karyawan)

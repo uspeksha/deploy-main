@@ -55,11 +55,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         <tr>
                             <td class="py-2">
-                                @if (is_numeric($item->currentDailyRate()))
-                                    {{ $item->work_days }} hari kerja × {{ $money($item->currentDailyRate()) }}
-                                @else
-                                    Tarif berubah selama periode
-                                @endif
+                                {{ $item->work_days }} hari kerja × {{ $money($item->currentDailyRate()) }}
                             </td>
                             <td class="py-2 text-right">{{ $money($item->currentGrossPay()) }}</td>
                         </tr>

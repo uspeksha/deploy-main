@@ -3,6 +3,8 @@ vendor
 .git
 .github
 .env*
+auth.json
+docker/mariadb.env
 .swp
 public/build
 public/hot

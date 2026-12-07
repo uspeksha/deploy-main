@@ -61,6 +61,7 @@
                                 required
                                 class="lucent-input pl-11 pr-12"
                                 placeholder="••••••••"
+                                x-bind:type="visible ? 'text' : 'password'"
                             >
                             <i class="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
                             <button

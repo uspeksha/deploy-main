@@ -55,6 +55,7 @@ Payroll is available to HRD accounts from the **Payroll Freelance** sidebar menu
 - When HRD confirms a period as paid, each employee linked to a payroll slip receives an in-app inbox notification. Opening it goes to the employee's own payslip list; unpaid periods and other employees' slips are not exposed by the notification.
 - Unpaid periods can be cancelled with a reason and recreated as a new draft for the same period using the **Buat Payroll Baru** action. The cancelled payroll remains in history, and the recreation is recorded automatically. Paid snapshots remain locked; any post-payment difference must be entered and settled through the manual reconciliation log and does not change the original slip or trigger a payment.
 - HRD can review details, export the period to Excel, preview/print a slip, and download its PDF. The Excel export includes bank, account number, and account-holder name from the employee profile; handle the file as confidential financial data. Employees cannot access another person’s slip through this admin feature.
+- Unpaid payroll views, Excel exports, and slips use the employee’s latest effective daily rate in **Data Karyawan** for the selected period’s daily rate and recalculated gross and take-home pay. Paid payroll keeps its original snapshot; no saved payroll amounts are rewritten.
 
 ## Production Deployment
 
@@ -65,7 +66,7 @@ The checked-in `.env.example` is for local development. Do not copy its values u
 - Working mail credentials and a sender address on a domain authorized by the mail provider. Employee account activation and password-reset flows depend on mail delivery.
 - `SESSION_SECURE_COOKIE=true` when the public site uses HTTPS. Keep the session and cache stores backed by services that are available and migrated in production.
 - For the production hostname, point `sistemabsensi.followme.id` to the server, route it to this app through the reverse proxy, provision HTTPS, and set `APP_URL=https://sistemabsensi.followme.id`. Keep the previous `app.followme.id` hostname serving or proxying the API and APK update paths until existing mobile installations have updated.
-- Configure the private S3 backup destination with a bucket-scoped access key, correct region, and endpoint/path-style settings when using an S3-compatible provider. For Cloudflare R2, use `AWS_DEFAULT_REGION=auto` and `AWS_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`; keep the bucket private and use R2 S3 API credentials scoped to that bucket. Set a unique `BACKUP_ARCHIVE_PASSWORD` outside source control and keep a separate copy in a password manager; losing it makes encrypted backups unrecoverable. The backup archive must not be stored only inside the application container or on the same server.
+- Configure the private S3 backup destination with a bucket-scoped access key, correct region, and endpoint/path-style settings when using an S3-compatible provider. For Cloudflare R2, use `AWS_DEFAULT_REGION=auto` and `AWS_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`; keep the bucket private and use R2 S3 API credentials scoped to that bucket. Set a unique `BACKUP_ARCHIVE_PASSWORD` outside source control and keep a separate copy in a password manager; losing it makes encrypted backups unrecoverable. The backup archive must not be stored only inside the application container or on the same server. Backup emails are status notifications, not archive attachments; they identify the result, time, archive filename, and configured storage location. Their recipient is `MAIL_FROM_ADDRESS`, as configured in [config/backup.php](./config/backup.php).
 
 Use PHP 8.2 or newer and install the PHP extensions required by `composer.json` and the selected database driver. The PHP runtime serving requests (PHP-FPM/Apache) must have the same required extensions as the CLI used for Artisan commands.
 
@@ -120,9 +121,18 @@ Take and verify backups before schema changes. Rolling back application code doe
 
 ### Local Docker Compose
 
-For local Docker testing, `compose.yaml` runs the application and MariaDB on a private Compose network. The database has no published host port, and its data is stored in the `mariadb_data` volume. The app is available at `http://127.0.0.1:8081`; this local setup is not a production hosting recommendation.
+For local Docker testing, `compose.yaml` runs the application and MariaDB on a private Compose network. MariaDB is published only on localhost at `127.0.0.1:3307`, and its data is stored in the `mariadb_data` volume. The app is available at `http://127.0.0.1:8081`; this local setup is not a production hosting recommendation.
 
-The Compose app service reads the existing `.env` but overrides `DB_HOST=db`, so the `.env` can continue to use `127.0.0.1` when running `php artisan serve` directly on the laptop. Create the database root-password file before starting Compose:
+The Compose project name, private network, and persistent volumes are explicitly fixed to `deploy-main` and the existing resource names. Always target this project explicitly for operations:
+
+```bash
+docker compose --project-name deploy-main -f compose.yaml ps
+docker compose --project-name deploy-main -f compose.yaml up -d app
+```
+
+Before any destructive operation, confirm the listed project and services. Never use `down -v` or a broad Docker cleanup command; other applications on the same Docker host belong to separate projects and must not be touched.
+
+The Compose app service reads the existing `.env` but overrides `DB_HOST=db` and `DB_PORT=3306`. MariaDB is published on `127.0.0.1:3307` for host-run `php artisan serve`; set `DB_HOST=127.0.0.1` and `DB_PORT=3307` in the local `.env`. This avoids conflicting with a host MySQL server on port 3306. Create the database root-password file before starting Compose:
 
 ```bash
 cp docker/mariadb.env.example docker/mariadb.env

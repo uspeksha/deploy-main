@@ -22,7 +22,7 @@
         <section class="ui-panel mx-auto w-full max-w-4xl">
             <form method="POST" action="{{ route('admin.employees.update', ['user' => $user] + $employeeListQuery) }}"
                   class="grid gap-x-5 gap-y-4 sm:grid-cols-2"
-                  x-data="{ employmentType: @js(old('employment_type', $user->employment_type ?? 'organik')) }">
+                  x-data="{ employmentType: @js(old('employment_type', $user->employment_type ?? 'organik')), originalEmploymentType: @js($user->employment_type) }">
                 @csrf
                 @method('PUT')
 
@@ -102,6 +102,15 @@
                     </select>
                     <x-input-error :messages="$errors->get('employment_type')" class="mt-2" />
                 </div>
+                <div x-show="employmentType !== originalEmploymentType" x-cloak>
+                    <x-input-label for="employee_employment_start_date" value="Tanggal mulai jenis kerja baru" />
+                    <x-text-input id="employee_employment_start_date" name="employment_start_date" type="date"
+                                  max="{{ now()->toDateString() }}"
+                                  x-bind:required="employmentType !== originalEmploymentType"
+                                  x-bind:disabled="employmentType === originalEmploymentType"
+                                  class="mt-1 w-full ui-control" :value="old('employment_start_date')" />
+                    <x-input-error :messages="$errors->get('employment_start_date')" class="mt-2" />
+                </div>
                 <div>
                     <x-input-label for="employee_work_location" value="Lokasi kerja" />
                     <select id="employee_work_location" name="work_location" required class="mt-1 w-full ui-control">
@@ -137,6 +146,11 @@
                     <x-input-label for="employee_daily_rate" value="Tarif harian Mingguan (Rp)" />
                     <x-text-input id="employee_daily_rate" name="daily_rate" type="number" min="1" max="100000000" x-bind:required="employmentType === 'freelance'" x-bind:disabled="employmentType !== 'freelance'" class="mt-1 w-full ui-control" :value="old('daily_rate', $dailyRate)" />
                     <x-input-error :messages="$errors->get('daily_rate')" class="mt-2" />
+                </div>
+                <div x-show="employmentType === 'freelance'" x-cloak>
+                    <x-input-label for="employee_effective_at" value="Tarif berlaku mulai" />
+                    <x-text-input id="employee_effective_at" name="effective_at" type="datetime-local" x-bind:required="employmentType === 'freelance'" x-bind:disabled="employmentType !== 'freelance'" class="mt-1 w-full ui-control" :value="old('effective_at', $effectiveAt)" />
+                    <x-input-error :messages="$errors->get('effective_at')" class="mt-2" />
                 </div>
                 <div class="sm:col-span-2">
                     <x-input-label for="employee_address" value="Alamat" />

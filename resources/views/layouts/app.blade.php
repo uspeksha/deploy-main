@@ -39,9 +39,15 @@
 
                 <div class="mt-auto px-3 pt-4">
                     <div class="flex items-center gap-3 rounded-xl border border-white/15 bg-white/10 p-3 shadow-lg shadow-slate-950/10 backdrop-blur-md">
-                        <div class="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-sky-100/15 font-bold text-sky-50">
-                            {{ substr(Auth::user()->name, 0, 1) }}
-                        </div>
+                        @if (Auth::user()->profile_photo_path)
+                            <img src="{{ route('admin.storage.file', ['path' => Auth::user()->profile_photo_path]) }}"
+                                 alt="Foto profil {{ Auth::user()->name }}"
+                                 class="h-10 w-10 shrink-0 rounded-full border border-white/15 object-cover">
+                        @else
+                            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-sky-100/15 font-bold text-sky-50">
+                                {{ substr(Auth::user()->name, 0, 1) }}
+                            </div>
+                        @endif
                         <div class="flex-1 min-w-0">
                             <p class="truncate text-sm font-semibold text-white">{{ Auth::user()->name }}</p>
                             <p class="mt-1 inline-flex max-w-full truncate rounded-full border border-sky-100/20 bg-sky-100/10 px-2 py-0.5 text-[10px] font-semibold capitalize tracking-wide text-sky-100">

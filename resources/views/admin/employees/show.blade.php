@@ -29,28 +29,41 @@
         };
         $employmentType = \App\Models\User::employmentTypeLabel($user->employment_type);
         $address = $user->profile?->address ?: $user->address;
+        $department = $user->department?->name ?: $user->departemen;
     @endphp
 
     <div class="ui-page space-y-6">
         <section class="ui-panel">
-            <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div class="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-2 sm:gap-3">
                 @if ($user->profile_photo_path)
                     <img src="{{ route('admin.storage.file', ['path' => $user->profile_photo_path]) }}"
                          alt="Foto profil {{ $user->name }}"
-                         class="h-12 w-12 shrink-0 rounded-full border border-gray-200 object-cover dark:border-gray-700">
+                         class="h-[3.75rem] w-[3rem] rounded-md border border-gray-200 object-cover dark:border-gray-700">
                 @else
-                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xl text-gray-500 dark:bg-gray-700 dark:text-gray-300"
+                    <div class="flex h-[3.75rem] w-[3rem] items-center justify-center rounded-md bg-gray-100 text-xl text-gray-500 dark:bg-gray-700 dark:text-gray-300"
                          aria-label="Belum ada foto profil">
                         <i class="fas fa-user"></i>
                     </div>
                 @endif
-                <div class="min-w-0 flex-1">
-                    <h3 class="text-xl font-bold text-gray-900 dark:text-white">{{ $user->name }}</h3>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                        ID Karyawan: {{ $user->id_karyawan ?: 'Belum diisi' }}
-                    </p>
+                <div class="min-w-0">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                        <h3 class="text-lg font-bold text-gray-900 dark:text-white">{{ $user->name }}</h3>
+                        <span class="w-fit rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $statusClass }}">{{ $status }}</span>
+                    </div>
+                    <dl class="mt-2 grid gap-x-3 gap-y-1.5 sm:grid-cols-2">
+                        @foreach ([
+                            'ID karyawan' => $user->id_karyawan,
+                            'Telepon' => $user->phone,
+                            'Email' => $user->email,
+                            'Departemen / jabatan' => collect([$department, $user->position?->name])->filter()->implode(' · '),
+                        ] as $label => $value)
+                            <div class="min-w-0">
+                                <dt class="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ $label }}</dt>
+                                <dd class="mt-0.5 break-words text-[11px] font-medium leading-4 text-gray-900 dark:text-gray-100">{{ filled($value) ? $value : 'Belum diisi' }}</dd>
+                            </div>
+                        @endforeach
+                    </dl>
                 </div>
-                <span class="w-fit rounded-full px-3 py-1 text-sm font-semibold {{ $statusClass }}">{{ $status }}</span>
             </div>
         </section>
 
@@ -91,7 +104,7 @@
                     'Tanggal masuk tercatat' => $joinedAt?->format('d/m/Y') ?? 'Belum dicatat',
                     'Jenis karyawan' => $employmentType,
                     'Status akun' => $status,
-                    'Departemen' => $user->department?->name ?: $user->departemen,
+                    'Departemen' => $department,
                     'Cabang' => $user->branch?->name,
                     'Jabatan' => $user->position?->name,
                     'Lokasi kerja' => $workLocation,
@@ -106,6 +119,33 @@
                     </div>
                 @endforeach
             </dl>
+
+            <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+                <h4 class="font-semibold text-gray-900 dark:text-white">Hak Cuti Tahunan {{ now()->year }}</h4>
+                @if ($user->employment_type !== 'organik')
+                    <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">Cuti tahunan tidak berlaku untuk karyawan Mingguan.</p>
+                @else
+                    <dl class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Status hak cuti</dt>
+                            <dd class="mt-1 text-sm font-medium text-gray-900 dark:text-gray-100">{{ $annualLeaveEligible ? 'Berhak' : 'Belum berhak' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Tanggal mulai kerja Bulanan</dt>
+                            <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">{{ $annualLeaveStartDate?->format('d/m/Y') ?? 'Belum dicatat HRD' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Mulai berhak</dt>
+                            <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">{{ $annualLeaveEligibilityDate?->format('d/m/Y') ?? 'Belum dapat ditentukan' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Sisa kuota</dt>
+                            <dd class="mt-1 text-sm font-semibold text-gray-900 dark:text-gray-100">{{ $annualLeaveRemaining }} hari</dd>
+                        </div>
+                    </dl>
+                    <p class="mt-3 text-xs text-gray-600 dark:text-gray-400">Kuota 12 hari per tahun kalender setelah genap satu tahun kerja. Izin dan sakit tidak mengurangi kuota cuti tahunan.</p>
+                @endif
+            </div>
 
             <div class="border-t border-gray-200 pt-4 dark:border-gray-700">
                 <h4 class="font-semibold text-gray-900 dark:text-white">Riwayat kerja</h4>

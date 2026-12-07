@@ -35,10 +35,26 @@ class ApprovalController extends Controller
 
     private function getSubmissions(Request $request, string $status = 'pending')
     {
+        $category = $request->input('request_category', 'all');
         $query = Absensi::with('user')->whereIn('status_approval', ['pending', 'approved', 'rejected']);
 
         if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
             $query->where('status_approval', $status);
+        }
+
+        if ($category === 'izin') {
+            $query->where('absensis.tipe', 'izin')
+                ->where(function ($query) {
+                    $query->whereNull('absensis.submission_type')
+                        ->orWhereIn('absensis.submission_type', ['izin_biasa', 'izin_pulang_cepat']);
+                });
+        } elseif ($category === 'cuti') {
+            $query->where('absensis.tipe', 'izin')
+                ->whereIn('absensis.submission_type', [
+                    'cuti_tahunan', 'cuti_melahirkan', 'cuti_keguguran',
+                    'cuti_haji', 'cuti_umroh', 'cuti_menikah', 'cuti_khitanan',
+                    'cuti_baptis', 'cuti_meninggal', 'change_off', 'unpaid_leave',
+                ]);
         }
 
         if ($search = $request->input('search')) {
@@ -72,12 +88,20 @@ class ApprovalController extends Controller
     {
         $this->ensureHrdApprover();
         $status = $request->input('status', 'pending');
+        $category = $request->input('request_category', 'all');
+        if (! in_array($category, ['all', 'izin', 'cuti'], true)) {
+            $category = 'all';
+        }
         $submissions = $this->getSubmissions($request, $status);
         $employeeStatus = $request->input('employee_status', 'all');
         if (! in_array($employeeStatus, ['active', 'inactive', 'all'], true)) {
             $employeeStatus = 'all';
         }
-        $employees = User::query()
+        $employeeType = $request->input('employee_type', 'freelance');
+        if (! in_array($employeeType, ['freelance', 'organik'], true)) {
+            $employeeType = 'freelance';
+        }
+        $employeeQuery = User::query()
             ->where('role', 'user')
             ->with('salaryRates')
             ->when($employeeStatus === 'active', function ($query) {
@@ -97,7 +121,13 @@ class ApprovalController extends Controller
                         ->orWhere('email', 'like', "%{$search}%")
                         ->orWhere('id_karyawan', 'like', "%{$search}%");
                 });
-            })
+            });
+        $employeeCounts = (clone $employeeQuery)
+            ->selectRaw('employment_type, COUNT(*) as aggregate')
+            ->groupBy('employment_type')
+            ->pluck('aggregate', 'employment_type');
+        $employees = $employeeQuery
+            ->where('employment_type', $employeeType)
             ->orderByDesc('created_at')
             ->paginate(15, ['*'], 'employee_page')
             ->withQueryString();
@@ -106,8 +136,11 @@ class ApprovalController extends Controller
         return view('admin.absensi.approval.hrd', compact(
             'submissions',
             'status',
+            'category',
             'employees',
             'employeeStatus',
+            'employeeType',
+            'employeeCounts',
             'employeeImportPreview',
         ));
     }
@@ -142,6 +175,7 @@ class ApprovalController extends Controller
         ]);
 
         $preview = $importService->preview($request->file('employee_file'));
+
         $token = (string) Str::uuid();
         $preview['hrd_user_id'] = auth()->id();
         Cache::put(
@@ -341,6 +375,7 @@ class ApprovalController extends Controller
             'address' => ['required', 'string', 'max:1000'],
             'departemen' => ['required', 'string', 'max:255'],
             'employment_type' => ['required', 'in:organik,freelance'],
+            'start_date' => ['required', 'date', 'before_or_equal:today'],
             'work_location' => ['required', 'in:office,produksi'],
             'nik' => ['required', 'digits:16'],
             'bank_name' => ['required', 'in:BCA,BRI'],
@@ -363,16 +398,23 @@ class ApprovalController extends Controller
         }
 
         $validated = $validator->validated();
+        $startDate = $validated['start_date'];
+        unset($validated['start_date']);
         $dailyRate = (int) ($validated['daily_rate'] ?? EmployeeSalaryRate::LEGACY_DAILY_RATE);
         unset($validated['daily_rate']);
         $temporaryPassword = Str::password(6, true, true, true, false);
-        $user = DB::transaction(function () use ($validated, $dailyRate, $temporaryPassword): User {
+        $user = DB::transaction(function () use ($validated, $dailyRate, $temporaryPassword, $startDate): User {
             $user = User::create([
                 ...$validated,
                 'password' => Hash::make($temporaryPassword),
                 'role' => 'user',
                 'registration_status' => 'pending',
                 'is_active' => false,
+            ]);
+
+            $user->employmentHistories()->create([
+                'employment_type' => $user->employment_type,
+                'start_date' => $startDate,
             ]);
 
             if ($user->employment_type === 'freelance') {
@@ -453,6 +495,9 @@ class ApprovalController extends Controller
 
         $employeeListQuery = array_filter([
             'section' => 'employees',
+            'employee_type' => in_array($request->query('employee_type'), ['freelance', 'organik'], true)
+                ? $request->query('employee_type')
+                : 'freelance',
             'employee_status' => in_array($request->query('employee_status'), ['active', 'inactive', 'all'], true)
                 ? $request->query('employee_status')
                 : null,
@@ -508,6 +553,10 @@ class ApprovalController extends Controller
                 'error',
                 'Pengajuan lembur tidak dapat disetujui karena jam selesai harus setelah jam mulai.',
             );
+        }
+
+        if ($action === 'approve' && ($leaveError = $this->annualLeaveApprovalError($absensi))) {
+            return back()->with('error', $leaveError);
         }
 
         $currentApprover = 'HRD';
@@ -996,6 +1045,7 @@ class ApprovalController extends Controller
 
         $count = 0;
         $invalidOvertimeCount = 0;
+        $invalidAnnualLeaveCount = 0;
         foreach ($ids as $id) {
             $absensi = Absensi::find($id);
             if ($absensi && $absensi->status_approval === 'pending') {
@@ -1009,7 +1059,11 @@ class ApprovalController extends Controller
                 // Untuk mempermudah, kita panggil logic approval di sini
                 // Kita asumsikan action adalah 'approve' karena tombolnya 'Approve Terpilih'
 
-                $this->approveSingleRecord($absensi);
+                if (! $this->approveSingleRecord($absensi)) {
+                    $invalidAnnualLeaveCount++;
+
+                    continue;
+                }
                 $count++;
             }
         }
@@ -1021,8 +1075,33 @@ class ApprovalController extends Controller
                 "{$invalidOvertimeCount} pengajuan lembur dilewati karena jam selesai harus setelah jam mulai.",
             );
         }
+        if ($invalidAnnualLeaveCount > 0) {
+            $response->with(
+                'error',
+                "{$invalidAnnualLeaveCount} pengajuan Cuti Tahunan dilewati karena karyawan belum berhak atau sisa kuota tidak cukup.",
+            );
+        }
 
         return $response;
+    }
+
+    private function annualLeaveApprovalError(Absensi $absensi): ?string
+    {
+        if ($absensi->submission_type !== 'cuti_tahunan') {
+            return null;
+        }
+
+        $user = $absensi->user;
+        $user->synchronizeAnnualLeaveBalance();
+        if (! $user->isEligibleForAnnualLeave()) {
+            return 'Cuti Tahunan tidak dapat disetujui sebelum karyawan genap satu tahun kerja dan tanggal mulai kerja tercatat.';
+        }
+
+        if ($user->annualLeaveRemaining() < (int) $absensi->hari_potong_cuti) {
+            return 'Sisa kuota cuti tidak cukup untuk menyetujui pengajuan ini.';
+        }
+
+        return null;
     }
 
     private function hasValidOvertimeInterval(Absensi $absensi): bool
@@ -1039,6 +1118,10 @@ class ApprovalController extends Controller
 
     private function approveSingleRecord(Absensi $absensi)
     {
+        if ($this->annualLeaveApprovalError($absensi)) {
+            return false;
+        }
+
         $userTipe = $absensi->user->work_location ?? 'office';
         $currentApprover = 'HRD';
         $workflowKey = 'hrd';
@@ -1222,5 +1305,7 @@ class ApprovalController extends Controller
                 ActivityLog::log('Approve Pengajuan Final (Bulk)', "Pengajuan ID: {$absensi->id}", "Persetujuan final oleh: {$currentApprover}");
             });
         }
+
+        return true;
     }
 }

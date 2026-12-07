@@ -91,6 +91,42 @@ it('shows pending late-excuse and leave requests in the HRD approval queue', fun
         ->assertSee('Tolak');
 });
 
+it('separates izin and cuti in the HRD approval filters', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create(['name' => 'Pemohon Terpisah']);
+
+    $izin = Absensi::create([
+        'user_id' => $employee->id,
+        'status' => 'izin',
+        'tipe' => 'izin',
+        'submission_type' => 'izin_biasa',
+        'check_in_at' => '2026-11-24 00:00:00',
+        'status_approval' => 'pending',
+    ]);
+    $cuti = Absensi::create([
+        'user_id' => $employee->id,
+        'status' => 'izin',
+        'tipe' => 'izin',
+        'submission_type' => 'cuti_tahunan',
+        'check_in_at' => '2026-11-25 00:00:00',
+        'status_approval' => 'pending',
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.absensi.approval.hrd', ['request_category' => 'izin']))
+        ->assertOk()
+        ->assertSee('izin biasa')
+        ->assertDontSee('cuti tahunan');
+
+    $this->get(route('admin.absensi.approval.hrd', ['request_category' => 'cuti']))
+        ->assertOk()
+        ->assertSee('cuti tahunan')
+        ->assertDontSee('izin biasa');
+
+    expect($izin->fresh()->status_approval)->toBe('pending')
+        ->and($cuti->fresh()->status_approval)->toBe('pending');
+});
+
 it('lets HRD approve leave and reject a late-excuse request', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create([
@@ -98,6 +134,10 @@ it('lets HRD approve leave and reject a late-excuse request', function () {
         'is_active' => true,
         'sisa_cuti' => 12,
         'total_cuti_diambil' => 0,
+    ]);
+    $employee->employmentHistories()->create([
+        'employment_type' => 'organik',
+        'start_date' => '2024-01-01',
     ]);
     $leave = Absensi::create([
         'user_id' => $employee->id,
@@ -159,6 +199,38 @@ it('lets HRD approve leave and reject a late-excuse request', function () {
         ->and($employee->fresh()->total_cuti_diambil)->toBe(1)
         ->and($lateExcuse->fresh()->status_approval)->toBe('rejected')
         ->and($lateExcuse->fresh()->catatan_admin)->toBe('Bukti tidak memenuhi ketentuan.');
+});
+
+it('does not approve annual leave without a recorded eligible work history', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create([
+        'employment_type' => 'organik',
+        'sisa_cuti' => 12,
+        'total_cuti_diambil' => 0,
+    ]);
+    $leave = Absensi::create([
+        'user_id' => $employee->id,
+        'status' => 'izin',
+        'tipe' => 'izin',
+        'submission_type' => 'cuti_tahunan',
+        'check_in_at' => now()->addDays(7)->startOfDay(),
+        'end_date' => now()->addDays(7)->startOfDay(),
+        'total_days' => 1,
+        'hari_potong_cuti' => 1,
+        'status_approval' => 'pending',
+    ]);
+
+    $this->actingAs($hrd)
+        ->from(route('admin.absensi.approval.hrd'))
+        ->post(route('admin.absensi.approval.action', [
+            'absensi' => $leave->id,
+            'action' => 'approve',
+        ]))
+        ->assertRedirect(route('admin.absensi.approval.hrd'))
+        ->assertSessionHas('error');
+
+    expect($leave->fresh()->status_approval)->toBe('pending')
+        ->and($employee->fresh()->sisa_cuti)->toBe(0);
 });
 
 it('shows rejected child leave requests in the rejected HRD approval tab', function () {

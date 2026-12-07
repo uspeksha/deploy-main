@@ -62,11 +62,7 @@
         <thead><tr><th>Rincian</th><th class="amount">Jumlah</th></tr></thead>
         <tbody>
             <tr><td>
-                @if (is_numeric($item->currentDailyRate()))
-                    Hari kerja valid × {{ $money($item->currentDailyRate()) }}
-                @else
-                    Tarif berubah selama periode
-                @endif
+                {{ $item->work_days }} hari kerja valid × {{ $money($item->currentDailyRate()) }}
             </td><td class="amount">{{ $item->work_days }} hari</td></tr>
             <tr><td>Total gaji kotor</td><td class="amount">{{ $money($item->currentGrossPay()) }}</td></tr>
         </tbody>

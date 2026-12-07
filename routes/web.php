@@ -79,6 +79,7 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
         // ✅ Dashboard & List
         Route::get('/', [AbsensiAdminController::class, 'index'])->name('admin.absensi.index');
         Route::get('/freelance', [AbsensiAdminController::class, 'indexFreelance'])->name('admin.absensi.freelance');
+        Route::get('/reports', [AbsensiAdminController::class, 'reports'])->name('admin.absensi.reports');
 
         // 🛠️ EDIT JAM MASUK (Tadi salah nama jadi edit-checkin)
         Route::post('/{id}/update-checkin', [AbsensiAdminController::class, 'updateCheckIn'])
@@ -117,7 +118,7 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
     });
 
     Route::prefix('master-data')->name('admin.master-data.')->group(function () {
-        $resources = 'companies|branches|departments|job-levels|payroll-components|positions|reimbursement-types|shifts|leave-types';
+        $resources = 'position-allowances|reimbursement-types|shifts|leave-types';
 
         Route::get('/{resource}', [HrMasterDataController::class, 'index'])
             ->where('resource', $resources)

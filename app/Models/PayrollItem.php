@@ -112,11 +112,6 @@ class PayrollItem extends Model
             return (int) $this->net_pay;
         }
 
-        $this->loadMissing('employee.salaryRates');
-        if (! $this->employee) {
-            return (int) $this->net_pay;
-        }
-
         return max(
             0,
             $this->currentGrossPay() - (int) $this->late_deduction - (int) $this->other_deductions,

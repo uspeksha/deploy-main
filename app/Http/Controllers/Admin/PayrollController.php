@@ -114,10 +114,8 @@ class PayrollController extends Controller
                     'employment_type',
                     'daily_rate',
                     'work_days',
-                    'gross_pay',
                     'late_deduction',
                     'other_deductions',
-                    'net_pay',
                 ])
                 ->reduce(function (array $totals, PayrollItem $item): array {
                     $totals['gross_pay'] += $item->currentGrossPay();
@@ -458,7 +456,7 @@ class PayrollController extends Controller
         $this->ensureHrd();
         abort_unless($item->payroll_period_id === $period->id, 404);
 
-        $item->load('latenessDetails');
+        $item->load(['latenessDetails', 'employee.salaryRates', 'period:id,status']);
         ActivityLog::log('payroll.slip_viewed', "Payroll item ID: {$item->id}", [
             'payroll_period_id' => $period->id,
             'slip_number' => $item->slip_number,
@@ -472,7 +470,7 @@ class PayrollController extends Controller
         $this->ensureHrd();
         abort_unless($item->payroll_period_id === $period->id, 404);
 
-        $item->load('latenessDetails');
+        $item->load(['latenessDetails', 'employee.salaryRates', 'period:id,status']);
         ActivityLog::log('payroll.slip_downloaded', "Payroll item ID: {$item->id}", [
             'payroll_period_id' => $period->id,
             'slip_number' => $item->slip_number,

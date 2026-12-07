@@ -1,4 +1,6 @@
 {
-  "version": "1.0.0",
-  "download_url": "https://absensi.anselmudaberkarya.my.id/app-release.apk"
+  "version": "1.0.24",
+  "build_number": 27,
+  "download_url": "https://sistemabsensi.followme.id/releases/followme-1.0.24-27.apk",
+  "minimum_version": "1.0.9"
 }

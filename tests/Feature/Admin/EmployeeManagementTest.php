@@ -41,6 +41,7 @@ it('shows employee data in the HRD page data employees section', function () {
 
     $this->get(route('admin.employees.edit', [
         'user' => $employee,
+        'employee_type' => 'organik',
         'employee_status' => 'active',
         'employee_search' => $employee->name,
         'employee_page' => 2,
@@ -49,12 +50,16 @@ it('shows employee data in the HRD page data employees section', function () {
         ->assertSee('Kembali ke Data Karyawan')
         ->assertSee(route('admin.absensi.approval.hrd', [
             'section' => 'employees',
+            'employee_type' => 'organik',
             'employee_status' => 'active',
             'employee_search' => $employee->name,
             'employee_page' => 2,
         ]));
 
-    $this->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'organik',
+    ]))
         ->assertOk()
         ->assertSee('Data Karyawan')
         ->assertSee($employee->name)
@@ -64,12 +69,17 @@ it('shows employee data in the HRD page data employees section', function () {
         ->assertSee($inactiveEmployee->name)
         ->assertSee('Nonaktif')
         ->assertSee('bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-800', false)
+        ->assertSee('data-employee-actions', false)
+        ->assertSee('grid-template-columns: 8rem 9rem; justify-content: end; align-items: start', false)
+        ->assertSee('ui-button-danger h-10 w-full !px-3 !py-2 cursor-not-allowed', false)
+        ->assertDontSee('opacity-50', false)
         ->assertSee('Hapus permanen')
         ->assertSee('Nonaktifkan dulu untuk menghapus')
         ->assertSee('Buat akun karyawan');
 
     $this->get(route('admin.absensi.approval.hrd', [
         'section' => 'employees',
+        'employee_type' => 'organik',
         'employee_status' => 'inactive',
     ]))
         ->assertOk()
@@ -78,11 +88,71 @@ it('shows employee data in the HRD page data employees section', function () {
 
     $this->get(route('admin.absensi.approval.hrd', [
         'section' => 'employees',
+        'employee_type' => 'organik',
         'employee_status' => 'active',
     ]))
         ->assertOk()
         ->assertSee($employee->name)
         ->assertDontSee($inactiveEmployee->name);
+});
+
+it('separates weekly and monthly employees while retaining status filters', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $weeklyEmployee = employeeManagementUser([
+        'name' => 'Karyawan Mingguan',
+        'employment_type' => 'freelance',
+    ]);
+    $inactiveWeeklyEmployee = employeeManagementUser([
+        'name' => 'Mingguan Nonaktif',
+        'employment_type' => 'freelance',
+        'is_active' => false,
+    ]);
+    $monthlyEmployee = employeeManagementUser([
+        'name' => 'Karyawan Bulanan',
+        'employment_type' => 'organik',
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+        ->assertOk()
+        ->assertSee('Mingguan (2)')
+        ->assertSee('Bulanan (1)')
+        ->assertSee('Karyawan Mingguan')
+        ->assertDontSee('Karyawan Bulanan')
+        ->assertSee('Mingguan Nonaktif');
+
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'organik',
+    ]))
+        ->assertOk()
+        ->assertSee('Karyawan Bulanan')
+        ->assertDontSee('Karyawan Mingguan')
+        ->assertDontSee('Mingguan Nonaktif');
+
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'freelance',
+        'employee_status' => 'active',
+    ]))
+        ->assertOk()
+        ->assertSee('Karyawan Mingguan')
+        ->assertDontSee('Mingguan Nonaktif')
+        ->assertDontSee('Karyawan Bulanan')
+        ->assertSee('Mingguan (1)')
+        ->assertSee('Bulanan (1)');
+
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'freelance',
+        'employee_status' => 'inactive',
+    ]))
+        ->assertOk()
+        ->assertSee('Mingguan Nonaktif')
+        ->assertDontSee('Karyawan Mingguan')
+        ->assertDontSee('Karyawan Bulanan')
+        ->assertSee('Mingguan (1)')
+        ->assertSee('Bulanan (0)');
 });
 
 it('opens a private employee detail page with the saved personal and work information', function () {
@@ -92,6 +162,7 @@ it('opens a private employee detail page with the saved personal and work inform
         'email' => 'detail@example.com',
         'id_karyawan' => 'EMP-DETAIL',
         'departemen' => 'Operasional',
+        'profile_photo_path' => 'profile-photos/karyawan-detail.jpg',
     ]);
     $employee->profile()->create([
         'birth_date' => '1990-05-12',
@@ -104,15 +175,26 @@ it('opens a private employee detail page with the saved personal and work inform
     ]);
 
     $this->actingAs($hrd)
-        ->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+        ->get(route('admin.absensi.approval.hrd', [
+            'section' => 'employees',
+            'employee_type' => 'organik',
+        ]))
         ->assertOk()
-        ->assertSee(route('admin.employees.show', ['user' => $employee, 'section' => 'employees']), false)
+        ->assertSee(route('admin.employees.show', [
+            'user' => $employee,
+            'section' => 'employees',
+            'employee_type' => 'organik',
+        ]))
         ->assertSee('Detail', false);
 
     $this->get(route('admin.employees.show', $employee))
         ->assertOk()
         ->assertSee('Detail Karyawan')
         ->assertSee('Karyawan Detail')
+        ->assertSee('h-[3.75rem] w-[3rem]', false)
+        ->assertSee('EMP-DETAIL')
+        ->assertSee('Telepon')
+        ->assertSee('Email')
         ->assertSee('1234567890123456')
         ->assertSee('081234567890')
         ->assertSee('Jl. Merdeka No. 1')
@@ -150,15 +232,29 @@ it('shows employee profile photos in the HRD employee list', function () {
     Storage::disk('public')->put($employee->profile_photo_path, 'test image');
 
     $this->actingAs($hrd)
-        ->get(route('admin.employees.show', $employee))
+        ->get(route('admin.absensi.approval.hrd', [
+            'section' => 'employees',
+            'employee_type' => 'organik',
+        ]))
         ->assertOk()
-        ->assertSee('class="h-12 w-12 shrink-0 rounded-full border border-gray-200 object-cover', false);
+        ->assertSee(route('admin.storage.file', ['path' => $employee->profile_photo_path]), false)
+        ->assertSee('alt="Foto profil Karyawan Dengan Foto"', false);
+});
+
+it('shows the signed-in admin profile photo in the web sidebar', function () {
+    Storage::fake('public');
+    $photoPath = 'profile-photos/hrd-sidebar.jpg';
+    Storage::disk('public')->put($photoPath, 'test image');
+    $hrd = User::factory()->create([
+        'role' => 'hrd',
+        'profile_photo_path' => $photoPath,
+    ]);
 
     $this->actingAs($hrd)
         ->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
         ->assertOk()
-        ->assertSee(route('admin.storage.file', ['path' => $employee->profile_photo_path]), false)
-        ->assertSee('alt="Foto profil Karyawan Dengan Foto"', false);
+        ->assertSee(route('admin.storage.file', ['path' => $photoPath]), false)
+        ->assertSee('alt="Foto profil '.$hrd->name.'"', false);
 });
 
 it('lets HRD edit employee details and reactivate a deactivated employee', function () {
@@ -168,6 +264,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
     $this->actingAs($hrd)
         ->get(route('admin.employees.edit', [
             'user' => $employee,
+            'employee_type' => 'organik',
             'employee_status' => 'inactive',
             'employee_search' => $employee->name,
             'employee_page' => 2,
@@ -177,6 +274,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
         ->assertSee(route('admin.employees.update', [
             'user' => $employee,
             'section' => 'employees',
+            'employee_type' => 'organik',
             'employee_status' => 'inactive',
             'employee_search' => $employee->name,
             'employee_page' => 2,
@@ -186,6 +284,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
     $this->put(route('admin.employees.update', [
         'user' => $employee,
         'section' => 'employees',
+        'employee_type' => 'organik',
         'employee_status' => 'inactive',
         'employee_search' => $employee->name,
         'employee_page' => 2,
@@ -204,6 +303,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
         'bank_account_name' => 'Nama Diperbarui',
     ])->assertRedirect(route('admin.absensi.approval.hrd', [
         'section' => 'employees',
+        'employee_type' => 'organik',
         'employee_status' => 'inactive',
         'employee_search' => $employee->name,
         'employee_page' => 2,
@@ -225,6 +325,7 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
     ]))
         ->assertRedirect(route('admin.absensi.approval.hrd', [
             'section' => 'employees',
+            'employee_type' => 'freelance',
             'employee_status' => 'inactive',
             'employee_search' => 'Nama Diperbarui',
             'employee_page' => 2,
@@ -243,12 +344,14 @@ it('deactivates without deleting employee data or attendance history', function 
         ->delete(route('admin.employees.deactivate', [
             'user' => $employee,
             'section' => 'employees',
+            'employee_type' => 'freelance',
             'employee_status' => 'all',
             'employee_search' => $employee->name,
             'employee_page' => 3,
         ]))
         ->assertRedirect(route('admin.absensi.approval.hrd', [
             'section' => 'employees',
+            'employee_type' => 'freelance',
             'employee_status' => 'all',
             'employee_search' => $employee->name,
             'employee_page' => 3,
@@ -288,7 +391,10 @@ it('deactivates without deleting employee data or attendance history', function 
             'user' => $employee,
             'section' => 'employees',
         ]))
-        ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+        ->assertRedirect(route('admin.absensi.approval.hrd', [
+            'section' => 'employees',
+            'employee_type' => 'freelance',
+        ]))
         ->assertSessionHas('success');
 
     expect($employee->fresh()->is_active)->toBeTrue()
@@ -414,7 +520,10 @@ it('shows the employee selected profile photo in the HRD list', function () {
         ->assertJsonPath('user.profile_photo_url', $photoUrl);
 
     $this->actingAs($hrd);
-    $this->get(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+    $this->get(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'organik',
+    ]))
         ->assertOk()
         ->assertSee(route('admin.storage.file', ['path' => $newPhotoPath]), false);
 
@@ -442,29 +551,29 @@ it('records freelance rate changes from the employee edit form', function () {
         'effective_at' => now()->subDay(),
         'recorded_by' => $hrd->id,
     ]);
+    $effectiveAt = now()->format('Y-m-d\TH:i');
 
     $this->actingAs($hrd)
-        ->get(route('admin.employees.edit', $employee))
-        ->assertOk()
-        ->assertDontSee('employee_effective_at')
-        ->assertDontSee('datetime-local');
-
-    $this->put(route('admin.employees.update', $employee), [
-        'name' => $employee->name,
-        'email' => $employee->email,
-        'id_karyawan' => $employee->id_karyawan,
-        'phone' => $employee->phone,
-        'address' => $employee->address,
-        'departemen' => 'Operasional',
-        'employment_type' => 'freelance',
-        'work_location' => 'office',
-        'nik' => $employee->nik,
-        'bank_name' => 'BCA',
-        'bank_account_number' => $employee->bank_account_number,
-        'bank_account_name' => $employee->bank_account_name,
-        'daily_rate' => 150000,
-    ])
-        ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']));
+        ->put(route('admin.employees.update', $employee), [
+            'name' => $employee->name,
+            'email' => $employee->email,
+            'id_karyawan' => $employee->id_karyawan,
+            'phone' => $employee->phone,
+            'address' => $employee->address,
+            'departemen' => $employee->departemen ?? 'Operasional',
+            'employment_type' => 'freelance',
+            'work_location' => 'office',
+            'nik' => $employee->nik,
+            'bank_name' => 'BCA',
+            'bank_account_number' => $employee->bank_account_number,
+            'bank_account_name' => $employee->bank_account_name,
+            'daily_rate' => 150000,
+            'effective_at' => $effectiveAt,
+        ])
+        ->assertRedirect(route('admin.absensi.approval.hrd', [
+            'section' => 'employees',
+            'employee_type' => 'freelance',
+        ]));
 
     $this->travelTo(now()->addSecond());
     $this->put(route('admin.employees.update', $employee), [
@@ -482,12 +591,110 @@ it('records freelance rate changes from the employee edit form', function () {
         'bank_account_name' => $employee->bank_account_name,
         'daily_rate' => 160000,
     ])
-        ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']));
+        ->assertRedirect(route('admin.absensi.approval.hrd', [
+            'section' => 'employees',
+            'employee_type' => 'freelance',
+        ]));
 
     expect($employee->salaryRates()->count())->toBe(3)
         ->and($employee->dailyRateAt())->toBe(160000)
         ->and($employee->salaryRates()->orderByDesc('id')->value('effective_at'))
         ->toEqual(now());
+});
+
+it('makes a freelance rate entered in the edit form effective immediately', function () {
+    $this->travelTo(now()->setTime(10, 30));
+
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = employeeManagementUser([
+        'employment_type' => 'freelance',
+        'id_karyawan' => 'FL-EDIT-NOW',
+    ]);
+    $employee->salaryRates()->create([
+        'daily_rate' => 99971,
+        'effective_at' => now()->subDay(),
+        'recorded_by' => $hrd->id,
+    ]);
+    $effectiveAt = now()->format('Y-m-d\TH:i');
+
+    $this->actingAs($hrd)
+        ->get(route('admin.employees.edit', $employee))
+        ->assertOk()
+        ->assertSee('value="'.$effectiveAt.'"', false);
+
+    $this->put(route('admin.employees.update', $employee), [
+        'name' => $employee->name,
+        'email' => $employee->email,
+        'id_karyawan' => $employee->id_karyawan,
+        'phone' => $employee->phone,
+        'address' => $employee->address,
+        'departemen' => $employee->departemen ?? 'Operasional',
+        'employment_type' => 'freelance',
+        'work_location' => 'office',
+        'nik' => $employee->nik,
+        'bank_name' => 'BCA',
+        'bank_account_number' => $employee->bank_account_number,
+        'bank_account_name' => $employee->bank_account_name,
+        'daily_rate' => 100000,
+        'effective_at' => $effectiveAt,
+    ])->assertRedirect();
+
+    expect($employee->dailyRateAt(now()))->toBe(100000)
+        ->and($employee->salaryRates()->latest('effective_at')->value('daily_rate'))->toBe(100000);
+});
+
+it('records verified start dates when an employee changes employment type', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = employeeManagementUser();
+    $employee->employmentHistories()->create([
+        'employment_type' => 'organik',
+        'start_date' => '2024-01-01',
+    ]);
+
+    $payload = [
+        'name' => $employee->name,
+        'email' => $employee->email,
+        'id_karyawan' => $employee->id_karyawan,
+        'phone' => $employee->phone,
+        'address' => $employee->address,
+        'departemen' => $employee->departemen ?? 'Operasional',
+        'employment_type' => 'freelance',
+        'work_location' => 'office',
+        'nik' => $employee->nik,
+        'bank_name' => 'BCA',
+        'bank_account_number' => $employee->bank_account_number,
+        'bank_account_name' => $employee->bank_account_name,
+        'daily_rate' => 135000,
+        'effective_at' => now()->addDay()->format('Y-m-d\TH:i'),
+    ];
+
+    $this->actingAs($hrd)
+        ->put(route('admin.employees.update', $employee), $payload)
+        ->assertSessionHasErrors('employment_start_date');
+    expect($employee->fresh()->employment_type)->toBe('organik');
+
+    $firstChangeDate = today()->subDays(30)->toDateString();
+    $this->put(route('admin.employees.update', $employee), $payload + [
+        'employment_start_date' => $firstChangeDate,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $previousHistory = $employee->employmentHistories()
+        ->where('employment_type', 'organik')
+        ->firstOrFail();
+    expect($previousHistory->end_date->toDateString())
+        ->toBe(today()->subDays(31)->toDateString())
+        ->and($employee->fresh()->employment_type)->toBe('freelance')
+        ->and($employee->fresh()->annualLeaveStartDate())->toBeNull();
+
+    $secondChangeDate = today()->subDays(10)->toDateString();
+    $payload['employment_type'] = 'organik';
+    unset($payload['daily_rate'], $payload['effective_at']);
+    $payload['employment_start_date'] = $secondChangeDate;
+    $this->put(route('admin.employees.update', $employee), $payload)->assertRedirect();
+
+    expect($employee->fresh()->annualLeaveStartDate()?->toDateString())
+        ->toBe($secondChangeDate)
+        ->and($employee->fresh()->isEligibleForAnnualLeave())->toBeFalse();
 });
 
 it('restricts employee management to HRD and rejects unsupported bank names', function () {
