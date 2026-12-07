@@ -551,6 +551,7 @@ it('records freelance rate changes from the employee edit form', function () {
         'effective_at' => now()->subDay(),
         'recorded_by' => $hrd->id,
     ]);
+    $effectiveAt = now()->format('Y-m-d\TH:i');
 
     $this->actingAs($hrd)
         ->put(route('admin.employees.update', $employee), [
@@ -590,7 +591,10 @@ it('records freelance rate changes from the employee edit form', function () {
         'bank_account_name' => $employee->bank_account_name,
         'daily_rate' => 160000,
     ])
-        ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']));
+        ->assertRedirect(route('admin.absensi.approval.hrd', [
+            'section' => 'employees',
+            'employee_type' => 'freelance',
+        ]));
 
     expect($employee->salaryRates()->count())->toBe(3)
         ->and($employee->dailyRateAt())->toBe(160000)

@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Position;
 use App\Models\PtkpStatus;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -98,6 +99,7 @@ class EmployeeController extends Controller
         return view('admin.employees.edit', [
             'user' => $user,
             'dailyRate' => $user->dailyRateAt(),
+            'effectiveAt' => $nextEffectiveAt->format('Y-m-d\TH:i'),
             'employeeListQuery' => $this->employeeListQuery($request),
             'branches' => Branch::query()->orderBy('name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
@@ -211,7 +213,7 @@ class EmployeeController extends Controller
             if ($saveDailyRate) {
                 $user->salaryRates()->create([
                     'daily_rate' => $dailyRate,
-                    'effective_at' => $effectiveAt,
+                    'effective_at' => $effectiveAt ?? $user->nextSalaryRateEffectiveAt(),
                     'recorded_by' => auth()->id(),
                 ]);
             }
