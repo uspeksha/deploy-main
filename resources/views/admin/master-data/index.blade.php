@@ -21,6 +21,7 @@
                 'shifts' => 'Shift',
                 'leave-types' => 'Jenis Cuti',
                 'reimbursement-types' => 'Kategori Reimbursement',
+                'position-allowances' => 'Tunjangan Jabatan',
             ] as $key => $label)
                 <a href="{{ route('admin.master-data.index', ['resource' => $key]) }}"
                    @class(['ui-tab', 'active' => $resource === $key])>

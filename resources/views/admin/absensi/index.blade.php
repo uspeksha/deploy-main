@@ -180,7 +180,7 @@
                                     <div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
                                         <i class="fas fa-users"></i>
                                     </div>
-                                    <h3 class="text-xl font-bold">Karyawan Freelance</h3>
+                                    <h3 class="text-xl font-bold">Karyawan Mingguan</h3>
                                 </div>
 
                                 <form action="{{ url()->current() }}" method="GET" class="relative group">
@@ -353,12 +353,12 @@
                     </div>
                     <div>
                         <h3 class="font-bold">Tren Kehadiran</h3>
-                        <p class="text-xs text-slate-500">Kehadiran freelance per bulan, {{ $year }}</p>
+                        <p class="text-xs text-slate-500">Kehadiran karyawan Mingguan per bulan, {{ $year }}</p>
                     </div>
                 </div>
                 <div class="relative h-64 min-w-0 rounded-lg bg-emerald-50/60 p-3 dark:bg-emerald-950/20 sm:h-72 sm:p-4">
                     <svg class="h-full w-full overflow-visible" viewBox="0 0 720 260" role="img"
-                         aria-label="Grafik tren kehadiran freelance per bulan">
+                         aria-label="Grafik tren kehadiran karyawan Mingguan per bulan">
                         @foreach ([0, 1, 2, 3] as $gridStep)
                             @php $gridY = 216 - (($gridStep / 3) * 190); @endphp
                             <line x1="50" y1="{{ $gridY }}" x2="700" y2="{{ $gridY }}"
@@ -395,7 +395,7 @@
                     <div>
                         <h3 class="font-bold">Distribusi Status</h3>
                         <p class="text-xs text-slate-500">
-                            Status absensi freelance, {{ \Carbon\Carbon::create($year, $month, 1)->translatedFormat('F Y') }}
+                            Status absensi karyawan Mingguan, {{ \Carbon\Carbon::create($year, $month, 1)->translatedFormat('F Y') }}
                         </p>
                     </div>
                 </div>
@@ -403,7 +403,7 @@
                     <div class="flex w-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-10">
                         <div class="relative h-44 w-44 shrink-0">
                             <svg class="h-full w-full -rotate-90" viewBox="0 0 180 180" role="img"
-                                 aria-label="Grafik distribusi status absensi freelance">
+                                 aria-label="Grafik distribusi status absensi karyawan Mingguan">
                                 <circle cx="90" cy="90" r="72" fill="none" stroke="#e5e5e5" stroke-width="28" />
                                 @foreach ($statusSlices as $slice)
                                     @if ($slice['length'] > 0)

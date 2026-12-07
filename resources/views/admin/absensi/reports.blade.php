@@ -4,7 +4,7 @@
             <div>
                 <h1 class="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Analitik &amp; Rekap Absensi</h1>
                 <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    Statistik karyawan dan rekap kehadiran freelance hari ini.
+                    Statistik karyawan dan rekap kehadiran karyawan Mingguan hari ini.
                 </p>
             </div>
             <a href="{{ route('admin.absensi.index') }}" class="btn-premium self-start">
@@ -36,7 +36,7 @@
                     </select>
                 </label>
                 <label class="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    Cari karyawan freelance
+                    Cari karyawan Mingguan
                     <input type="search" name="search_freelance" value="{{ request('search_freelance') }}"
                            placeholder="Ketik nama karyawan..." class="lucent-input mt-1 w-full">
                 </label>
@@ -112,7 +112,7 @@
         <section class="lucent-table-wrapper">
             <div class="flex flex-col gap-2 border-b border-slate-100 px-5 py-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <h2 class="text-lg font-bold text-slate-900 dark:text-white">Karyawan Freelance</h2>
+                    <h2 class="text-lg font-bold text-slate-900 dark:text-white">Karyawan Mingguan</h2>
                     <p class="text-xs text-slate-500 dark:text-slate-400">Status absensi hari ini</p>
                 </div>
                 <span class="text-sm font-semibold text-slate-500">{{ count($dailyStatusesFreelance) }} karyawan</span>

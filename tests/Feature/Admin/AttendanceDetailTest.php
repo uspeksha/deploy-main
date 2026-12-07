@@ -49,14 +49,14 @@ it('shows only freelance employees on the monthly attendance recap', function ()
     $this->actingAs($hrd)
         ->get(route('admin.absensi.recap'))
         ->assertOk()
-        ->assertSee('Karyawan Freelance')
+        ->assertSee('Karyawan Mingguan')
         ->assertSee('Freelance Recap Test')
         ->assertDontSee('Organik Recap Test')
         ->assertDontSee('Borongan Recap Test')
         ->assertDontSee('Simple')
         ->assertDontSee('Excel')
         ->assertDontSee('PDF')
-        ->assertDontSee('Karyawan Organik')
+        ->assertDontSee('Karyawan Bulanan')
         ->assertDontSee('Karyawan Borongan')
         ->assertDontSee('Karyawan Magang');
 });
@@ -99,7 +99,7 @@ it('serves dedicated attendance analytics separately from the dashboard', functi
         ->assertViewIs('admin.absensi.reports')
         ->assertSee('Analitik &amp; Rekap Absensi', false)
         ->assertSee('Statistik Karyawan')
-        ->assertSee('Karyawan Freelance')
+        ->assertSee('Karyawan Mingguan')
         ->assertDontSee('Perlu ditindaklanjuti');
 
     $this->get(route('admin.absensi.index'))

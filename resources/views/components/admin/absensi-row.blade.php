@@ -39,13 +39,7 @@
         }
     }
 
-    $badgeTypeLabel = match($type) {
-        'organik' => 'Organik',
-        'freelance' => 'Freelance',
-        'borongan' => 'Borongan',
-        'magang' => 'Magang',
-        default => ucfirst($type)
-    };
+    $badgeTypeLabel = \App\Models\User::employmentTypeLabel($type);
 @endphp
 
 <tr class="transition-colors {{ $belumAbsen ? 'bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 border-l-4 border-red-500' : 'hover:bg-gray-50 dark:hover:bg-gray-700/50' }}">

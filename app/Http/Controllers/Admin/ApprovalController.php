@@ -97,7 +97,11 @@ class ApprovalController extends Controller
         if (! in_array($employeeStatus, ['active', 'inactive', 'all'], true)) {
             $employeeStatus = 'all';
         }
-        $employees = User::query()
+        $employeeType = $request->input('employee_type', 'freelance');
+        if (! in_array($employeeType, ['freelance', 'organik'], true)) {
+            $employeeType = 'freelance';
+        }
+        $employeeQuery = User::query()
             ->where('role', 'user')
             ->with('salaryRates')
             ->when($employeeStatus === 'active', function ($query) {
@@ -117,7 +121,13 @@ class ApprovalController extends Controller
                         ->orWhere('email', 'like', "%{$search}%")
                         ->orWhere('id_karyawan', 'like', "%{$search}%");
                 });
-            })
+            });
+        $employeeCounts = (clone $employeeQuery)
+            ->selectRaw('employment_type, COUNT(*) as aggregate')
+            ->groupBy('employment_type')
+            ->pluck('aggregate', 'employment_type');
+        $employees = $employeeQuery
+            ->where('employment_type', $employeeType)
             ->orderByDesc('created_at')
             ->paginate(15, ['*'], 'employee_page')
             ->withQueryString();
@@ -129,6 +139,8 @@ class ApprovalController extends Controller
             'category',
             'employees',
             'employeeStatus',
+            'employeeType',
+            'employeeCounts',
             'employeeImportPreview',
         ));
     }
@@ -486,6 +498,9 @@ class ApprovalController extends Controller
 
         $employeeListQuery = array_filter([
             'section' => 'employees',
+            'employee_type' => in_array($request->query('employee_type'), ['freelance', 'organik'], true)
+                ? $request->query('employee_type')
+                : 'freelance',
             'employee_status' => in_array($request->query('employee_status'), ['active', 'inactive', 'all'], true)
                 ? $request->query('employee_status')
                 : null,

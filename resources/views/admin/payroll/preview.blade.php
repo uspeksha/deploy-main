@@ -30,7 +30,7 @@
                 <img src="{{ asset('images/logo-followme.png') }}" alt="Logo Followme" class="h-14 w-auto">
                 <div>
                     <p class="text-2xl font-black tracking-widest text-emerald-700 dark:text-emerald-400">FOLLOWME</p>
-                    <h1 class="mt-1 text-lg font-bold text-gray-900 dark:text-white">SLIP GAJI KARYAWAN FREELANCE</h1>
+                    <h1 class="mt-1 text-lg font-bold text-gray-900 dark:text-white">SLIP GAJI KARYAWAN MINGGUAN</h1>
                 </div>
             </header>
 
@@ -45,7 +45,7 @@
             <dl class="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div><dt class="text-gray-500 dark:text-gray-400">ID Karyawan</dt><dd class="font-semibold">{{ $item->employee_id ?? '-' }}</dd></div>
                 <div><dt class="text-gray-500 dark:text-gray-400">Nama lengkap</dt><dd class="font-semibold">{{ $item->employee_name }}</dd></div>
-                <div><dt class="text-gray-500 dark:text-gray-400">Jenis karyawan</dt><dd class="font-semibold">{{ ucfirst($item->employment_type) }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Jenis karyawan</dt><dd class="font-semibold">{{ \App\Models\User::employmentTypeLabel($item->employment_type) }}</dd></div>
                 <div><dt class="text-gray-500 dark:text-gray-400">Departemen</dt><dd class="font-semibold">{{ $item->department ?? '-' }}</dd></div>
             </dl>
 

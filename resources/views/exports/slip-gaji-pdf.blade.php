@@ -146,7 +146,7 @@
                     </div>
                     <div class="data-item" style="margin-top: 8px;">
                         Tipe Karyawan<br>
-                        : {{ ucfirst($user->employment_type) }}
+                        : {{ \App\Models\User::employmentTypeLabel($user->employment_type) }}
                     </div>
                 </td>
             </tr>

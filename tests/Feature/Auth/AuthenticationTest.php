@@ -9,6 +9,8 @@ test('login screen can be rendered', function () {
         ->assertSee('Selamat datang kembali!')
         ->assertSee('Kerja Nyaman, Tim Produktif')
         ->assertSee('Ilustrasi karyawan sedang bekerja')
+        ->assertSee('x-bind:type="visible ? \'text\' : \'password\'"', false)
+        ->assertSee('x-bind:aria-label="visible ? \'Sembunyikan kata sandi\' : \'Lihat kata sandi\'"', false)
         ->assertSee('login-arm-left', false);
 });
 

@@ -32,6 +32,15 @@ class User extends Authenticatable implements MustVerifyEmail
 {
     use HasApiTokens, HasFactory, Notifiable;
 
+    public static function employmentTypeLabel(?string $employmentType): string
+    {
+        return match ($employmentType) {
+            'organik' => 'Bulanan',
+            'freelance' => 'Mingguan',
+            default => ucfirst($employmentType ?? 'Belum diisi'),
+        };
+    }
+
     protected $fillable = [
         'name',
         'gender',

@@ -333,7 +333,7 @@ class AbsensiController extends Controller
                 if ($isFreelance || $isBorongan) {
                     if (! $isAfterFivePM && $minutesWorked < 540) {
                         return response()->json([
-                            'message' => 'Freelance/Borongan baru boleh pulang kalau sudah jam 17:00 (5 sore) atau sudah kerja 8 jam. Semangat Para Pejuang Rupiah!',
+                            'message' => 'Mingguan/Borongan baru boleh pulang kalau sudah jam 17:00 (5 sore) atau sudah kerja 8 jam. Semangat Para Pejuang Rupiah!',
                         ], 400);
                     }
                 }
@@ -583,7 +583,7 @@ class AbsensiController extends Controller
         if (Auth::user()->employment_type !== 'organik') {
             return response()->json([
                 'success' => false,
-                'message' => 'Pengajuan cuti hanya tersedia untuk karyawan Organik.',
+                'message' => 'Pengajuan cuti hanya tersedia untuk karyawan Bulanan.',
             ], 422);
         }
 

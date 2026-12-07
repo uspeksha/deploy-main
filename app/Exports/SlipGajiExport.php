@@ -167,7 +167,7 @@ class SlipGajiExport implements WithEvents
                 $sheet->setCellValue("A{$row}", 'Nomor Induk Pegawai');
                 $sheet->setCellValue("B{$row}", ': '.($this->user->id_karyawan ?? '-'));
                 $sheet->setCellValue("D{$row}", 'Tipe Karyawan');
-                $sheet->setCellValue("E{$row}", ': '.ucfirst($this->user->employment_type));
+                $sheet->setCellValue("E{$row}", ': '.User::employmentTypeLabel($this->user->employment_type));
                 $dataBodyEnd = $row;
 
                 // STYLE: BOLD SEMUA & KOTAK TERPISAH

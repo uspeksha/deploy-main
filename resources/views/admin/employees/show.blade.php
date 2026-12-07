@@ -27,11 +27,7 @@
             'produksi' => 'Produksi',
             default => 'Belum diisi',
         };
-        $employmentType = match ($user->employment_type) {
-            'organik' => 'Organik',
-            'freelance' => 'Freelance',
-            default => ucfirst($user->employment_type ?? 'Belum diisi'),
-        };
+        $employmentType = \App\Models\User::employmentTypeLabel($user->employment_type);
         $address = $user->profile?->address ?: $user->address;
         $department = $user->department?->name ?: $user->departemen;
     @endphp
@@ -112,7 +108,7 @@
                     'Cabang' => $user->branch?->name,
                     'Jabatan' => $user->position?->name,
                     'Lokasi kerja' => $workLocation,
-                    'Tarif harian freelance' => $user->employment_type === 'freelance'
+                    'Tarif harian Mingguan' => $user->employment_type === 'freelance'
                         ? 'Rp '.number_format($dailyRate, 0, ',', '.')
                         : null,
                     'Status PTKP' => $user->profile?->ptkpStatus?->code,
@@ -127,7 +123,7 @@
             <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
                 <h4 class="font-semibold text-gray-900 dark:text-white">Hak Cuti Tahunan {{ now()->year }}</h4>
                 @if ($user->employment_type !== 'organik')
-                    <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">Cuti tahunan tidak berlaku untuk karyawan freelance.</p>
+                    <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">Cuti tahunan tidak berlaku untuk karyawan Mingguan.</p>
                 @else
                     <dl class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         <div>
@@ -135,7 +131,7 @@
                             <dd class="mt-1 text-sm font-medium text-gray-900 dark:text-gray-100">{{ $annualLeaveEligible ? 'Berhak' : 'Belum berhak' }}</dd>
                         </div>
                         <div>
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Tanggal mulai kerja organik</dt>
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Tanggal mulai kerja Bulanan</dt>
                             <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">{{ $annualLeaveStartDate?->format('d/m/Y') ?? 'Belum dicatat HRD' }}</dd>
                         </div>
                         <div>
@@ -155,7 +151,7 @@
                 <h4 class="font-semibold text-gray-900 dark:text-white">Riwayat kerja</h4>
                 @forelse ($user->employmentHistories->sortByDesc('start_date') as $history)
                     <div class="mt-3 rounded-lg bg-gray-50 p-4 dark:bg-gray-900/40">
-                        <p class="font-medium text-gray-900 dark:text-white">{{ ucfirst($history->employment_type) }}</p>
+                        <p class="font-medium text-gray-900 dark:text-white">{{ \App\Models\User::employmentTypeLabel($history->employment_type) }}</p>
                         <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
                             {{ $history->start_date?->format('d/m/Y') ?? '—' }}
                             &ndash;

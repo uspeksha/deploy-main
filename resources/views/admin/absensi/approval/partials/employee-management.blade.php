@@ -1,6 +1,9 @@
 @php
     $employeeListQuery = array_filter([
         'section' => 'employees',
+        'employee_type' => in_array(request('employee_type', 'freelance'), ['freelance', 'organik'], true)
+            ? request('employee_type', 'freelance')
+            : 'freelance',
         'employee_status' => in_array(request('employee_status', 'all'), ['active', 'inactive', 'all'], true)
             ? request('employee_status', 'all')
             : 'all',
@@ -62,8 +65,8 @@
                     <x-input-label for="employee_type" value="Jenis karyawan" />
                     <select id="employee_type" name="employment_type" x-model="employmentType" required class="mt-1 w-full ui-control">
                         <option value="">Pilih jenis karyawan</option>
-                        <option value="organik" @selected(old('employment_type') === 'organik')>Organik</option>
-                        <option value="freelance" @selected(old('employment_type') === 'freelance')>Freelance</option>
+                        <option value="organik" @selected(old('employment_type') === 'organik')>Bulanan</option>
+                        <option value="freelance" @selected(old('employment_type') === 'freelance')>Mingguan</option>
                     </select>
                     <x-input-error :messages="$errors->get('employment_type')" class="mt-2" />
                 </div>
@@ -84,7 +87,7 @@
                     <x-input-error :messages="$errors->get('work_location')" class="mt-2" />
                 </div>
                 <div x-show="employmentType === 'freelance'" x-cloak>
-                    <x-input-label for="employee_daily_rate" value="Tarif harian freelance (Rp)" />
+                    <x-input-label for="employee_daily_rate" value="Tarif harian Mingguan (Rp)" />
                     <x-text-input id="employee_daily_rate" name="daily_rate" type="number" min="1" max="100000000"
                                   x-bind:required="employmentType === 'freelance'" x-bind:disabled="employmentType !== 'freelance'"
                                   class="mt-1 w-full ui-control" :value="old('daily_rate', \App\Models\EmployeeSalaryRate::LEGACY_DAILY_RATE)" />
@@ -139,8 +142,8 @@
                 <p class="font-semibold">Sebelum mengunggah:</p>
                 <ul class="mt-2 list-inside list-disc space-y-1">
                     <li>Kolom wajib: Employee ID, Full Name, Email, Mobile Phone, Residential Address, Department, Employment Type, Join Date, Work Location, NIK, Bank Name, Bank Account, dan Bank Account Holder.</li>
-                    <li>Employment Type: <span class="font-medium">organik</span> atau <span class="font-medium">freelance</span>; Work Location: <span class="font-medium">office</span> atau <span class="font-medium">produksi</span>.</li>
-                    <li>Bank yang didukung saat ini hanya BCA dan BRI. Isi Daily Rate untuk setiap karyawan freelance.</li>
+                    <li>Employment Type: <span class="font-medium">Bulanan</span> atau <span class="font-medium">Mingguan</span>; Work Location: <span class="font-medium">office</span> atau <span class="font-medium">produksi</span>.</li>
+                    <li>Bank yang didukung saat ini hanya BCA dan BRI. Isi Daily Rate untuk setiap karyawan Mingguan.</li>
                     <li>Pastikan NIK benar-benar NIK 16 digit, bukan NPWP. Simpan Employee ID, nomor telepon, NIK, dan nomor rekening sebagai teks agar angka nol atau digit tidak hilang.</li>
                     <li>File sumber dengan kolom Organization boleh dipakai, tetapi saat pratinjau HRD harus memastikan Organization memang berisi nama departemen.</li>
                 </ul>
@@ -202,7 +205,7 @@
                                             <td class="px-3 py-2">{{ $row['id_karyawan'] }}</td>
                                             <td class="px-3 py-2">{{ $row['name'] }}</td>
                                             <td class="px-3 py-2">{{ $row['email'] }}</td>
-                                            <td class="px-3 py-2">{{ ucfirst($row['employment_type']) }}</td>
+                                            <td class="px-3 py-2">{{ \App\Models\User::employmentTypeLabel($row['employment_type']) }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -248,6 +251,7 @@
                     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Semua karyawan, termasuk akun nonaktif, ditampilkan. Nonaktifkan untuk memblokir login tanpa menghapus riwayat; aktifkan kembali kapan saja. Hapus permanen menghapus akun beserta riwayat absensi dan payroll.</p>
                 </div>
                 <form method="GET" action="{{ route('admin.employees.index') }}" class="flex gap-2">
+                    <input type="hidden" name="employee_type" value="{{ $employeeType }}">
                     <select name="employee_status" class="ui-control min-w-36">
                         <option value="all" @selected($employeeStatus === 'all')>Semua status</option>
                         <option value="active" @selected($employeeStatus === 'active')>Aktif & menunggu</option>
@@ -258,6 +262,34 @@
                     <button type="submit" class="ui-button-secondary">Cari</button>
                 </form>
             </div>
+            <nav class="flex gap-2 border-b border-gray-200 px-5 py-3 dark:border-gray-700" aria-label="Jenis karyawan">
+                <a href="{{ route('admin.employees.index', array_filter([
+                    'section' => 'employees',
+                    'employee_type' => 'freelance',
+                    'employee_status' => $employeeStatus,
+                    'employee_search' => request('employee_search'),
+                ], fn ($value) => $value !== null && $value !== '')) }}"
+                   @class([
+                       'rounded-lg px-4 py-2 text-sm font-semibold',
+                       'bg-blue-600 text-white' => $employeeType === 'freelance',
+                       'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200' => $employeeType !== 'freelance',
+                   ])>
+                    Mingguan ({{ $employeeCounts['freelance'] ?? 0 }})
+                </a>
+                <a href="{{ route('admin.employees.index', array_filter([
+                    'section' => 'employees',
+                    'employee_type' => 'organik',
+                    'employee_status' => $employeeStatus,
+                    'employee_search' => request('employee_search'),
+                ], fn ($value) => $value !== null && $value !== '')) }}"
+                   @class([
+                       'rounded-lg px-4 py-2 text-sm font-semibold',
+                       'bg-blue-600 text-white' => $employeeType === 'organik',
+                       'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200' => $employeeType !== 'organik',
+                   ])>
+                    Bulanan ({{ $employeeCounts['organik'] ?? 0 }})
+                </a>
+            </nav>
 
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
@@ -306,7 +338,7 @@
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
                                     <div>{{ $employee->departemen ?: '—' }}</div>
-                                    <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ucfirst($employee->employment_type ?? 'organik') }} · {{ $employee->work_location === 'office' ? 'Kantor' : ($employee->work_location === 'produksi' ? 'Produksi' : '—') }}</div>
+                                    <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ \App\Models\User::employmentTypeLabel($employee->employment_type) }} · {{ $employee->work_location === 'office' ? 'Kantor' : ($employee->work_location === 'produksi' ? 'Produksi' : '—') }}</div>
                                     @if ($employee->employment_type === 'freelance')
                                         <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">Tarif: Rp {{ number_format($employee->dailyRateAt(), 0, ',', '.') }}/hari</div>
                                     @endif

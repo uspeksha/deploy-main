@@ -7,6 +7,7 @@ use App\Models\JobLevel;
 use App\Models\LeaveBalance;
 use App\Models\LeaveType;
 use App\Models\Position;
+use App\Models\PositionAllowance;
 use App\Models\ReimbursementType;
 use App\Models\Shift;
 use App\Models\User;
@@ -25,7 +26,7 @@ it('denies access to admin master data for users who are not HRD', function (str
         ->assertForbidden();
 })->with(['admin', 'user', 'pkl']);
 
-it('provides only shifts, leave types, and reimbursement categories in master data', function () {
+it('provides supported HR master data while keeping unsupported resources hidden', function () {
     $hrd = hrdForMasterData();
 
     $this->actingAs($hrd)
@@ -34,11 +35,12 @@ it('provides only shifts, leave types, and reimbursement categories in master da
         ->assertSee('Shift')
         ->assertSee('Jenis Cuti')
         ->assertSee('Kategori Reimbursement')
+        ->assertSee('Tunjangan Jabatan')
         ->assertSee('ui-tabs')
         ->assertDontSee('Cabang')
         ->assertDontSee('Level Jabatan')
         ->assertDontSee('Komponen Payroll')
-        ->assertDontSee('Jabatan')
+        ->assertDontSee('Tambah Jabatan')
         ->assertDontSee('Perusahaan')
         ->assertDontSee('Departemen');
 
@@ -49,6 +51,9 @@ it('provides only shifts, leave types, and reimbursement categories in master da
 
     $this->get(route('admin.master-data.index', ['resource' => 'leave-types']))->assertOk();
     $this->get(route('admin.master-data.index', ['resource' => 'reimbursement-types']))->assertOk();
+    $this->get(route('admin.master-data.index', ['resource' => 'position-allowances']))
+        ->assertOk()
+        ->assertSee('belum dihitung atau ditambahkan ke payroll maupun slip gaji');
 });
 
 it('shows placeholder warnings for shifts and leave types', function () {
@@ -90,9 +95,41 @@ it('creates every available kind of HR master data', function () {
         'monthly_limit' => 500000,
     ])->assertSessionHas('success');
 
+    $position = Position::factory()->create(['name' => 'Ketua Produksi']);
+    $this->post(route('admin.master-data.store', ['resource' => 'position-allowances']), [
+        'position_id' => $position->id,
+        'amount' => 750000,
+    ])->assertSessionHas('success');
+
     expect(Shift::query()->where('name', 'Pagi')->exists())->toBeTrue()
         ->and(LeaveType::query()->where('name', 'Cuti Pengganti')->value('is_paid'))->toBeTrue()
-        ->and(ReimbursementType::query()->where('name', 'Transportasi')->value('monthly_limit'))->toBe(500000);
+        ->and(ReimbursementType::query()->where('name', 'Transportasi')->value('monthly_limit'))->toBe(500000)
+        ->and(PositionAllowance::query()->where('position_id', $position->id)->value('amount'))->toBe(750000);
+});
+
+it('updates position allowance references but does not calculate payroll with them', function () {
+    $this->actingAs(hrdForMasterData());
+    $position = Position::factory()->create(['name' => 'Kepala Gudang']);
+    $allowance = PositionAllowance::query()->create([
+        'position_id' => $position->id,
+        'amount' => 500000,
+    ]);
+
+    $this->get(route('admin.master-data.index', ['resource' => 'position-allowances']))
+        ->assertOk()
+        ->assertSee('Kepala Gudang')
+        ->assertSee('Rp 500.000')
+        ->assertSee('belum dihitung atau ditambahkan ke payroll maupun slip gaji');
+
+    $this->put(route('admin.master-data.update', [
+        'resource' => 'position-allowances',
+        'record' => $allowance->id,
+    ]), [
+        'position_id' => $position->id,
+        'amount' => 650000,
+    ])->assertSessionHas('success');
+
+    expect($allowance->fresh()->amount)->toBe(650000);
 });
 
 it('hides job level management while preserving levels referenced by positions', function () {

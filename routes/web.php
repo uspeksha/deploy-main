@@ -118,7 +118,7 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
     });
 
     Route::prefix('master-data')->name('admin.master-data.')->group(function () {
-        $resources = 'reimbursement-types|shifts|leave-types';
+        $resources = 'position-allowances|reimbursement-types|shifts|leave-types';
 
         Route::get('/{resource}', [HrMasterDataController::class, 'index'])
             ->where('resource', $resources)

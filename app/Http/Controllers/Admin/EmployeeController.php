@@ -25,6 +25,9 @@ class EmployeeController extends Controller
 
         return array_filter([
             'section' => 'employees',
+            'employee_type' => in_array($request->query('employee_type'), ['freelance', 'organik'], true)
+                ? $request->query('employee_type')
+                : 'freelance',
             'employee_status' => in_array($employeeStatus, ['active', 'inactive', 'all'], true)
                 ? $employeeStatus
                 : null,

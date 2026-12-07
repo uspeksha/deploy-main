@@ -11,6 +11,7 @@ use App\Models\JobLevel;
 use App\Models\LeaveType;
 use App\Models\PayrollComponent;
 use App\Models\Position;
+use App\Models\PositionAllowance;
 use App\Models\ReimbursementType;
 use App\Models\Shift;
 use Illuminate\Database\Eloquent\Model;
@@ -57,7 +58,7 @@ class HrMasterDataController extends Controller
             'payroll-components' => [
                 'model' => PayrollComponent::class,
                 'label' => 'Komponen Payroll',
-                'description' => 'Kelola katalog komponen pendapatan dan potongan. Katalog ini belum otomatis mengubah perhitungan payroll freelance.',
+                'description' => 'Kelola katalog komponen pendapatan dan potongan. Katalog ini belum otomatis mengubah perhitungan payroll Mingguan.',
                 'warning' => 'Aktivasi komponen hanya mencatat konfigurasi katalog; formula payroll produksi tetap mengikuti perhitungan yang sudah berjalan.',
                 'columns' => ['code' => 'Kode', 'name' => 'Nama', 'type' => 'Jenis', 'calc_type' => 'Metode', 'is_active' => 'Aktif'],
                 'with' => [],
@@ -143,6 +144,18 @@ class HrMasterDataController extends Controller
                 'fields' => [
                     'name' => ['label' => 'Nama kategori', 'type' => 'text', 'rules' => ['required', 'string', 'max:255']],
                     'monthly_limit' => ['label' => 'Limit bulanan per karyawan (Rp)', 'type' => 'number', 'step' => '1', 'rules' => ['required', 'integer', 'min:1', 'max:1000000000']],
+                ],
+            ],
+            'position-allowances' => [
+                'model' => PositionAllowance::class,
+                'label' => 'Tunjangan Jabatan',
+                'description' => 'Catat nominal acuan tunjangan untuk jabatan tertentu.',
+                'warning' => 'Data ini hanya master/acuan. Nominal belum dihitung atau ditambahkan ke payroll maupun slip gaji.',
+                'columns' => ['position.name' => 'Jabatan', 'position.department.name' => 'Departemen', 'formatted_amount' => 'Nominal acuan'],
+                'with' => ['position.department'],
+                'fields' => [
+                    'position_id' => ['label' => 'Jabatan', 'type' => 'select', 'source' => 'positions', 'rules' => ['required', 'integer', 'exists:positions,id', 'unique:position_allowances,position_id']],
+                    'amount' => ['label' => 'Nominal acuan tunjangan (Rp)', 'type' => 'number', 'step' => '1', 'rules' => ['required', 'integer', 'min:0', 'max:1000000000']],
                 ],
             ],
         ];
@@ -266,6 +279,14 @@ class HrMasterDataController extends Controller
         if ($item instanceof PayrollComponent) {
             $rules['code'] = ['required', 'string', 'max:255', 'unique:payroll_components,code,'.$item->id];
         }
+        if ($item instanceof PositionAllowance) {
+            $rules['position_id'] = [
+                'required',
+                'integer',
+                'exists:positions,id',
+                'unique:position_allowances,position_id,'.$item->id,
+            ];
+        }
 
         return $request->validate($rules);
     }
@@ -332,6 +353,7 @@ class HrMasterDataController extends Controller
                     ->orderBy('name')
                     ->get(),
                 'job_levels' => JobLevel::query()->orderBy('rank_order')->orderBy('name')->get(),
+                'positions' => Position::query()->orderBy('name')->get(),
                 default => collect(),
             };
         }
@@ -358,6 +380,7 @@ class HrMasterDataController extends Controller
         if ($resource === 'positions' && $item instanceof Position) {
             return $this->firstUsedReason([
                 [$item->users(), 'masih digunakan oleh karyawan'],
+                [$item->allowance(), 'masih memiliki data tunjangan jabatan'],
             ]);
         }
 

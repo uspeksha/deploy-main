@@ -3,7 +3,7 @@
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h2 class="text-2xl font-bold text-gray-900 dark:text-white">{{ __('Rekap Absensi Bulanan') }}</h2>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Pantau dan ekspor absensi karyawan freelance.</p>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Pantau dan ekspor absensi karyawan Mingguan.</p>
             </div>
             <a href="{{ route('admin.absensi.index') }}" class="ui-button-secondary">
                 <i class="fas fa-arrow-left"></i> Kembali
@@ -44,7 +44,7 @@
                 <span class="ui-section-icon"><i class="fas fa-filter"></i></span>
                 <div>
                     <h3 class="text-lg font-bold text-gray-900 dark:text-white">Filter Periode</h3>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Pilih rentang waktu rekap absensi freelance.</p>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Pilih rentang waktu rekap absensi karyawan Mingguan.</p>
                 </div>
             </div>
 
@@ -111,7 +111,7 @@
                 <div class="ui-section-heading">
                     <span class="ui-section-icon"><i class="fas fa-user-clock"></i></span>
                     <div>
-                        <h3 class="text-lg font-bold text-gray-900 dark:text-white">Karyawan Freelance</h3>
+                        <h3 class="text-lg font-bold text-gray-900 dark:text-white">Karyawan Mingguan</h3>
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                             {{ $startDate->translatedFormat('d M Y') }} – {{ $endDate->translatedFormat('d M Y') }}
                             <span class="mx-1">·</span>{{ count($freelanceData) }} karyawan
@@ -170,7 +170,7 @@
                                 <td colspan="{{ $columnCount }}" class="px-4 py-10 text-center">
                                     <div class="ui-empty-state">
                                         <i class="fas fa-user-clock text-2xl text-gray-400"></i>
-                                        <p class="mt-2 font-medium text-gray-700 dark:text-gray-300">Belum ada data karyawan freelance</p>
+                                        <p class="mt-2 font-medium text-gray-700 dark:text-gray-300">Belum ada data karyawan Mingguan</p>
                                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Coba pilih rentang tanggal yang berbeda.</p>
                                     </div>
                                 </td>
@@ -178,7 +178,7 @@
                         @endforelse
                         @if (count($freelanceData) > 0 && ! $isPkl)
                             <tr class="bg-emerald-50/70 font-semibold dark:bg-emerald-950/20">
-                                <td colspan="10" class="px-4 py-4 text-right text-gray-900 dark:text-white">Total Gaji Freelance</td>
+                                <td colspan="10" class="px-4 py-4 text-right text-gray-900 dark:text-white">Total Gaji Mingguan</td>
                                 <td class="whitespace-nowrap px-4 py-4 text-right text-emerald-700 dark:text-emerald-300">
                                     Rp {{ number_format($totalGajiFreelance, 0, ',', '.') }}
                                 </td>

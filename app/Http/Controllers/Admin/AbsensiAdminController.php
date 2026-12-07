@@ -655,8 +655,8 @@ class AbsensiAdminController extends Controller
             : Carbon::createFromFormat('!m', $month)->format('M');
 
         $typeLabel = match ($type) {
-            'organik' => 'Organik',
-            'freelance' => 'Freelance',
+            'organik' => 'Bulanan',
+            'freelance' => 'Mingguan',
             'borongan' => 'Borongan',
             'magang' => 'Magang',
             default => 'All'
