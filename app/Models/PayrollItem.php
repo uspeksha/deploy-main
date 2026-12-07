@@ -66,20 +66,20 @@ class PayrollItem extends Model
         };
     }
 
-    public function currentDailyRate(): int
+    public function currentDailyRate(): int|string
     {
         if ($this->employment_type !== 'freelance') {
-            return (int) $this->daily_rate;
+            return $this->daily_rate_summary;
         }
 
         $this->loadMissing('period:id,status');
         if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
-            return (int) $this->daily_rate;
+            return $this->daily_rate_summary;
         }
 
         $this->loadMissing('employee.salaryRates');
 
-        return $this->employee?->dailyRateAt() ?? (int) $this->daily_rate;
+        return $this->employee?->dailyRateAt() ?? $this->daily_rate_summary;
     }
 
     public function currentGrossPay(): int
@@ -93,7 +93,12 @@ class PayrollItem extends Model
             return (int) $this->gross_pay;
         }
 
-        return $this->currentDailyRate() * (int) $this->work_days;
+        $this->loadMissing('employee.salaryRates');
+        if (! $this->employee) {
+            return (int) $this->gross_pay;
+        }
+
+        return $this->employee->dailyRateAt() * (int) $this->work_days;
     }
 
     public function currentNetPay(): int

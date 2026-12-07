@@ -212,9 +212,9 @@ it('uses each attendance date rate in payroll snapshots and leaves generated pay
         ));
         $worksheet = IOFactory::load($temporaryFile)->getActiveSheet();
 
-        expect($worksheet->getCell('D6')->getValue())->toBe(175000)
-            ->and($worksheet->getCell('G6')->getValue())->toBe(350000)
-            ->and($worksheet->getCell('M6')->getValue())->toBe(350000.0);
+        expect($worksheet->getCell('E6')->getValue())->toBe(175000)
+            ->and($worksheet->getCell('H6')->getValue())->toBe(350000)
+            ->and($worksheet->getCell('N6')->getValue())->toBe(350000.0);
     } finally {
         unlink($temporaryFile);
     }
@@ -229,9 +229,9 @@ it('uses each attendance date rate in payroll snapshots and leaves generated pay
         ->and($item->fresh()->load('period:id,status')->currentDailyRate())->toBe('Tarif');
     $paidEmployeeRow = collect((new PayrollSummarySheet($period->fresh()))->collection())
         ->first(fn (array $row): bool => ($row[1] ?? null) === $employee->name);
-    expect($paidEmployeeRow[3])->toBe('Tarif')
-        ->and($paidEmployeeRow[6])->toBe(250000)
-        ->and($paidEmployeeRow[12])->toBe(250000.0);
+    expect($paidEmployeeRow[4])->toBe('Tarif')
+        ->and($paidEmployeeRow[7])->toBe(250000)
+        ->and($paidEmployeeRow[13])->toBe(250000.0);
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('Rp250.000');
@@ -247,9 +247,9 @@ it('uses each attendance date rate in payroll snapshots and leaves generated pay
         ));
         $worksheet = IOFactory::load($temporaryFile)->getActiveSheet();
 
-        expect($worksheet->getCell('D6')->getValue())->toBe('Tarif')
-            ->and($worksheet->getCell('G6')->getValue())->toBe(250000)
-            ->and($worksheet->getCell('M6')->getValue())->toBe(250000.0);
+        expect($worksheet->getCell('E6')->getValue())->toBe('Tarif')
+            ->and($worksheet->getCell('H6')->getValue())->toBe(250000)
+            ->and($worksheet->getCell('N6')->getValue())->toBe(250000.0);
     } finally {
         unlink($temporaryFile);
     }

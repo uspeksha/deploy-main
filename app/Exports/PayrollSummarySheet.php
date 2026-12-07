@@ -43,8 +43,9 @@ class PayrollSummarySheet extends DefaultValueBinder implements FromCollection, 
                 'attendance_snapshot',
             ])
             ->map(function ($item): array {
-                $dailyRate = $item->currentDailyRate();
-                $grossPay = $item->currentGrossPay();
+                $isPaid = $this->period->status === PayrollPeriod::STATUS_PAID;
+                $dailyRate = $isPaid ? $item->daily_rate_summary : $item->currentDailyRate();
+                $grossPay = $isPaid ? (int) $item->gross_pay : $item->currentGrossPay();
                 $overtimePay = collect($item->attendance_snapshot['daily_details'] ?? [])
                     ->sum(fn (array $day): float => (float) ($day['overtime_pay'] ?? 0));
                 $productionAllowance = 0;
