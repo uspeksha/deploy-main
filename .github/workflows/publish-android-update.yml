@@ -202,24 +202,35 @@ jobs:
             exit 1
           fi
           sudo -n cp -p -- "$manifest_path" "$backup"
-          if ! sudo -n tee "$manifest_path" < "$MANIFEST_TMP" >/dev/null; then
+          restore_manifest() {
             sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null || true
+            sudo -n cat "$backup" | docker exec -i "$app_id" sh -c 'cat > /var/www/html/public/update.json' || true
+          }
+          if ! sudo -n tee "$manifest_path" < "$MANIFEST_TMP" >/dev/null; then
+            restore_manifest
             echo "Could not write updater manifest; previous manifest restored."
+            exit 1
+          fi
+          if ! docker exec -i "$app_id" sh -c 'cat > /var/www/html/public/update.json' < "$MANIFEST_TMP"; then
+            restore_manifest
+            echo "Could not update the manifest inode mounted by the running app; previous manifest restored."
             exit 1
           fi
 
           container_hash="$(docker exec "$app_id" sha256sum /var/www/html/public/update.json | awk '{print $1}')"
+          host_hash="$(sudo -n sha256sum "$manifest_path" | awk '{print $1}')"
           local_hash="$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json | sha256sum | awk '{print $1}')"
-          if [ "$container_hash" != "$MANIFEST_SHA256" ] || [ "$local_hash" != "$MANIFEST_SHA256" ]; then
+          if [ "$container_hash" != "$MANIFEST_SHA256" ] || [ "$host_hash" != "$MANIFEST_SHA256" ] || [ "$local_hash" != "$MANIFEST_SHA256" ]; then
             echo "Expected manifest SHA-256: $MANIFEST_SHA256"
             echo "Container manifest SHA-256: $container_hash"
+            echo "Host manifest SHA-256: $host_hash"
             echo "Local endpoint manifest SHA-256: $local_hash"
             echo "Container manifest contents:"
             docker exec "$app_id" cat /var/www/html/public/update.json || true
             echo "Local endpoint manifest contents:"
             curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json || true
             echo
-            sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
+            restore_manifest
             echo "Updater manifest verification failed; previous manifest restored."
             exit 1
           fi
@@ -263,6 +274,13 @@ jobs:
             echo "Previous manifest backup is unavailable; refusing further changes."
             exit 1
           fi
+          app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "The verified app target changed before manifest rollback."
+            exit 1
+          fi
+          app_id="$app_ids"
           sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
+          sudo -n cat "$backup" | docker exec -i "$app_id" sh -c 'cat > /var/www/html/public/update.json'
           echo "Previous public updater manifest restored."
           REMOTE
