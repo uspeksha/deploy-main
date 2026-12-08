@@ -130,6 +130,16 @@ jobs:
           if command -v curl >/dev/null 2>&1; then
             code="$(curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}' http://127.0.0.1:8081/up || true)"
             echo "local_health_http_status=${code:-unavailable}"
+            app_id="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
+            if [ -n "$app_id" ]; then
+              echo "container_update_manifest:"
+              docker exec "$app_id" cat /var/www/html/public/update.json || true
+              echo "local_update_manifest:"
+              curl --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json || true
+              echo
+              echo "app_container_mounts:"
+              docker inspect --format='{{range .Mounts}}{{println .Source " -> " .Destination}}{{end}}' "$app_id"
+            fi
           else
             echo "local_health_http_status=not-checked-curl-unavailable"
           fi
