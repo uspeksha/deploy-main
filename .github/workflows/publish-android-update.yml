@@ -25,7 +25,7 @@ jobs:
       - name: Check out release manifest
         uses: actions/checkout@v4
 
-      - name: Validate manifest and download the released APK
+      - name: Validate updater manifest
         id: release
         run: |
           set -euo pipefail
@@ -54,6 +54,9 @@ jobs:
           print(f"download_url={download_url}")
           PY
 
+      - name: Download and verify the released APK
+        run: |
+          set -euo pipefail
           apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
           curl --fail --location --retry 3 --silent --show-error \
             "${{ steps.release.outputs.download_url }}" \
