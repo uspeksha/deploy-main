@@ -146,7 +146,7 @@ jobs:
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
             public/update.json "$PRODUCTION_USER@$PRODUCTION_HOST:$manifest_tmp"
 
-      - name: Publish APK first and atomically switch the manifest
+      - name: Publish APK first and update the mounted manifest
         id: publish
         env:
           APK_NAME: ${{ steps.release.outputs.apk_name }}
@@ -173,9 +173,8 @@ jobs:
           apk_dir="$HOME/releases/followme/apks"
           apk_target="$apk_dir/$APK_NAME"
           apk_install_tmp="$apk_dir/.$APK_NAME.publish-$RUN_ID"
-          manifest_install_tmp="$HOME/releases/followme/.update.json.publish-$RUN_ID"
           backup="$manifest_path.rollback-$RUN_ID"
-          trap 'rm -f -- "$APK_TMP" "$MANIFEST_TMP"; sudo -n rm -f -- "$apk_install_tmp" "$manifest_install_tmp" 2>/dev/null || true' EXIT
+          trap 'rm -f -- "$APK_TMP" "$MANIFEST_TMP"; sudo -n rm -f -- "$apk_install_tmp" 2>/dev/null || true' EXIT
 
           actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
           actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
@@ -203,8 +202,11 @@ jobs:
             exit 1
           fi
           sudo -n cp -p -- "$manifest_path" "$backup"
-          sudo -n install -m 0644 -- "$MANIFEST_TMP" "$manifest_install_tmp"
-          sudo -n mv -- "$manifest_install_tmp" "$manifest_path"
+          if ! sudo -n tee "$manifest_path" < "$MANIFEST_TMP" >/dev/null; then
+            sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null || true
+            echo "Could not write updater manifest; previous manifest restored."
+            exit 1
+          fi
 
           container_hash="$(docker exec "$app_id" sha256sum /var/www/html/public/update.json | awk '{print $1}')"
           local_hash="$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json | sha256sum | awk '{print $1}')"
@@ -217,8 +219,7 @@ jobs:
             echo "Local endpoint manifest contents:"
             curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json || true
             echo
-            sudo -n cp -p -- "$backup" "$manifest_install_tmp"
-            sudo -n mv -- "$manifest_install_tmp" "$manifest_path"
+            sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
             echo "Updater manifest verification failed; previous manifest restored."
             exit 1
           fi
@@ -262,8 +263,6 @@ jobs:
             echo "Previous manifest backup is unavailable; refusing further changes."
             exit 1
           fi
-          restore_tmp="$HOME/releases/followme/.update.json.restore-$RUN_ID"
-          sudo -n cp -p -- "$backup" "$restore_tmp"
-          sudo -n mv -- "$restore_tmp" "$manifest_path"
+          sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
           echo "Previous public updater manifest restored."
           REMOTE
