@@ -209,6 +209,14 @@ jobs:
           container_hash="$(docker exec "$app_id" sha256sum /var/www/html/public/update.json | awk '{print $1}')"
           local_hash="$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json | sha256sum | awk '{print $1}')"
           if [ "$container_hash" != "$MANIFEST_SHA256" ] || [ "$local_hash" != "$MANIFEST_SHA256" ]; then
+            echo "Expected manifest SHA-256: $MANIFEST_SHA256"
+            echo "Container manifest SHA-256: $container_hash"
+            echo "Local endpoint manifest SHA-256: $local_hash"
+            echo "Container manifest contents:"
+            docker exec "$app_id" cat /var/www/html/public/update.json || true
+            echo "Local endpoint manifest contents:"
+            curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json || true
+            echo
             sudo -n cp -p -- "$backup" "$manifest_install_tmp"
             sudo -n mv -- "$manifest_install_tmp" "$manifest_path"
             echo "Updater manifest verification failed; previous manifest restored."
