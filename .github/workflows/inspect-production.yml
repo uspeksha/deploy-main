@@ -51,6 +51,12 @@ jobs:
           set -Eeuo pipefail
 
           echo "Inspection is read-only: no container, image, volume, or network changes will be made."
+          echo "Disk usage for Docker storage:"
+          df -h /var/lib/docker
+          echo "Docker storage summary:"
+          docker system df
+          echo "Sistem Absensi release image tags:"
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep '^deploy-main:' || true
           echo "Containers labeled as the followme-app Compose project:"
           app_ids="$(docker ps -a \
             --filter label=com.docker.compose.project=followme-app \
