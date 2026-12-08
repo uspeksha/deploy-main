@@ -86,19 +86,6 @@ jobs:
       - name: Verify only the updater mount on the healthy app target
         run: |
           set -euo pipefail
-          remote_home="$(ssh \
-            -i "$HOME/.ssh/production" \
-            -p "$PRODUCTION_SSH_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -o IdentitiesOnly=yes \
-            "$PRODUCTION_USER@$PRODUCTION_HOST" 'printf "%s\\n" "$HOME"')"
-          if [[ ! "$remote_home" =~ ^/home/[^/]+$ ]]; then
-            echo "Production home path did not match the expected deployment account."
-            exit 1
-          fi
-          echo "REMOTE_HOME=$remote_home" >> "$GITHUB_ENV"
-
           ssh \
             -i "$HOME/.ssh/production" \
             -p "$PRODUCTION_SSH_PORT" \
@@ -139,6 +126,10 @@ jobs:
             echo "The existing updater manifest or APK release directory is missing."
             exit 1
           fi
+          if ! sudo -n true; then
+            echo "Non-interactive sudo is required to publish into the protected updater directories."
+            exit 1
+          fi
           echo "Verified healthy Sistem Absensi app and exact updater mounts."
           REMOTE
 
@@ -146,8 +137,8 @@ jobs:
         run: |
           set -euo pipefail
           apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
-          apk_tmp="$REMOTE_HOME/releases/followme/apks/.${{ steps.release.outputs.apk_name }}.upload-${GITHUB_RUN_ID}"
-          manifest_tmp="$REMOTE_HOME/releases/followme/.update.json.upload-${GITHUB_RUN_ID}"
+          apk_tmp="/tmp/followme-${{ steps.release.outputs.apk_name }}.upload-${GITHUB_RUN_ID}"
+          manifest_tmp="/tmp/followme-update-${GITHUB_RUN_ID}.json"
           scp -i "$HOME/.ssh/production" -P "$PRODUCTION_SSH_PORT" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
             "$apk_path" "$PRODUCTION_USER@$PRODUCTION_HOST:$apk_tmp"
@@ -170,7 +161,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "APK_NAME=$APK_NAME APK_SHA256=$APK_SHA256 MANIFEST_SHA256=$MANIFEST_SHA256 RUN_ID=$RUN_ID bash -se" <<'REMOTE'
+            "APK_NAME=$APK_NAME APK_SHA256=$APK_SHA256 MANIFEST_SHA256=$MANIFEST_SHA256 APK_TMP=/tmp/followme-$APK_NAME.upload-$RUN_ID MANIFEST_TMP=/tmp/followme-update-$RUN_ID.json RUN_ID=$RUN_ID bash -se" <<'REMOTE'
           set -Eeuo pipefail
           app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
           if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
@@ -181,10 +172,10 @@ jobs:
           manifest_path="$HOME/releases/followme/update.json"
           apk_dir="$HOME/releases/followme/apks"
           apk_target="$apk_dir/$APK_NAME"
-          apk_tmp="$apk_dir/.$APK_NAME.upload-$RUN_ID"
-          manifest_tmp="$HOME/releases/followme/.update.json.upload-$RUN_ID"
+          apk_install_tmp="$apk_dir/.$APK_NAME.publish-$RUN_ID"
+          manifest_install_tmp="$HOME/releases/followme/.update.json.publish-$RUN_ID"
           backup="$manifest_path.rollback-$RUN_ID"
-          trap 'rm -f -- "$apk_tmp" "$manifest_tmp"' EXIT
+          trap 'rm -f -- "$APK_TMP" "$MANIFEST_TMP"; sudo -n rm -f -- "$apk_install_tmp" "$manifest_install_tmp" 2>/dev/null || true' EXIT
 
           actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
           actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
@@ -192,34 +183,34 @@ jobs:
             echo "Updater mount changed during publication; refusing to write."
             exit 1
           fi
-          if [ "$(sha256sum "$apk_tmp" | awk '{print $1}')" != "$APK_SHA256" ] ||
-            [ "$(sha256sum "$manifest_tmp" | awk '{print $1}')" != "$MANIFEST_SHA256" ]; then
+          if [ "$(sha256sum "$APK_TMP" | awk '{print $1}')" != "$APK_SHA256" ] ||
+            [ "$(sha256sum "$MANIFEST_TMP" | awk '{print $1}')" != "$MANIFEST_SHA256" ]; then
             echo "Transferred APK or manifest checksum did not match."
             exit 1
           fi
-          if [ -e "$apk_target" ]; then
-            if [ "$(sha256sum "$apk_target" | awk '{print $1}')" != "$APK_SHA256" ]; then
+          if sudo -n test -e "$apk_target"; then
+            if [ "$(sudo -n sha256sum "$apk_target" | awk '{print $1}')" != "$APK_SHA256" ]; then
               echo "A different APK already exists at the versioned release path; refusing to overwrite it."
               exit 1
             fi
-            rm -f -- "$apk_tmp"
           else
-            chmod 0644 "$apk_tmp"
-            mv -- "$apk_tmp" "$apk_target"
+            sudo -n install -m 0644 -- "$APK_TMP" "$apk_install_tmp"
+            sudo -n mv -- "$apk_install_tmp" "$apk_target"
           fi
 
-          if [ -e "$backup" ]; then
+          if sudo -n test -e "$backup"; then
             echo "A manifest rollback copy already exists for this run."
             exit 1
           fi
-          cp -p -- "$manifest_path" "$backup"
-          chmod 0644 "$manifest_tmp"
-          mv -- "$manifest_tmp" "$manifest_path"
+          sudo -n cp -p -- "$manifest_path" "$backup"
+          sudo -n install -m 0644 -- "$MANIFEST_TMP" "$manifest_install_tmp"
+          sudo -n mv -- "$manifest_install_tmp" "$manifest_path"
 
           container_hash="$(docker exec "$app_id" sha256sum /var/www/html/public/update.json | awk '{print $1}')"
           local_hash="$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json | sha256sum | awk '{print $1}')"
           if [ "$container_hash" != "$MANIFEST_SHA256" ] || [ "$local_hash" != "$MANIFEST_SHA256" ]; then
-            cp -p -- "$backup" "$manifest_path"
+            sudo -n cp -p -- "$backup" "$manifest_install_tmp"
+            sudo -n mv -- "$manifest_install_tmp" "$manifest_path"
             echo "Updater manifest verification failed; previous manifest restored."
             exit 1
           fi
@@ -259,12 +250,12 @@ jobs:
           set -Eeuo pipefail
           manifest_path="$HOME/releases/followme/update.json"
           backup="$manifest_path.rollback-$RUN_ID"
-          if [ ! -f "$backup" ]; then
+          if ! sudo -n test -f "$backup"; then
             echo "Previous manifest backup is unavailable; refusing further changes."
             exit 1
           fi
           restore_tmp="$HOME/releases/followme/.update.json.restore-$RUN_ID"
-          cp -p -- "$backup" "$restore_tmp"
-          mv -- "$restore_tmp" "$manifest_path"
+          sudo -n cp -p -- "$backup" "$restore_tmp"
+          sudo -n mv -- "$restore_tmp" "$manifest_path"
           echo "Previous public updater manifest restored."
           REMOTE
