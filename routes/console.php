@@ -35,6 +35,11 @@ Schedule::call(function () {
 Schedule::command('attendance:notify-alfa-calls')->dailyAt('23:59');
 
 // JADWAL BACKUP OTOMATIS (Setiap Hari Jam 12 Malam)
-Schedule::command('backup:run')->dailyAt('00:00');
+Schedule::command('backup:run')
+    ->dailyAt('00:00')
+    ->when(fn (): bool => filled(config('filesystems.disks.s3.key'))
+        && filled(config('filesystems.disks.s3.secret'))
+        && filled(config('filesystems.disks.s3.bucket'))
+        && filled(config('filesystems.disks.s3.endpoint')));
 // Bersihkan backup lama (Setiap Jam 1 Pagi)
 Schedule::command('backup:clean')->dailyAt('01:00');

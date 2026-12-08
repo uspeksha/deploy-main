@@ -41,6 +41,16 @@ it('sends a readable backup failure notification without a misleading archive na
         )
         ->and(implode("\n", $message->introLines))->toContain('S3 credentials were rejected.')
         ->and(implode("\n", $message->introLines))->not->toContain('#0');
+
+    $missingBucketNotification = new BackupHasFailedNotification(
+        new BackupHasFailed(new InvalidArgumentException('ListObjectsV2 requires a non-empty parameter: Bucket')),
+    );
+    $missingBucketMessage = $missingBucketNotification->toMail();
+
+    expect(implode("\n", $missingBucketMessage->introLines))
+        ->toContain('AWS_BUCKET')
+        ->not->toContain('ListObjectsV2')
+        ->not->toContain('#0');
 });
 
 it('registers the installed backup health notification events for email', function () {
