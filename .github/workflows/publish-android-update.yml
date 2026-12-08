@@ -45,7 +45,7 @@ jobs:
           tag = f"followme-v{version}-{build_number}"
           apk_name = f"followme-{version}-{build_number}.apk"
           release_apk_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
-          stable_download_url = "https://sistemabsensi.followme.id/releases/followme-latest.apk"
+          stable_download_url = "https://github.com/Labibluthfi11/followme/releases/latest/download/followme-latest.apk"
           if manifest.get("download_url") != stable_download_url:
               raise SystemExit("Updater manifest URL does not match the pinned production APK URL")
 
@@ -65,7 +65,6 @@ jobs:
             --output "$apk_path"
           test "$(stat -c '%s' "$apk_path")" -gt 50000000
           unzip -tq "$apk_path" >/dev/null
-          echo "APK_SHA256=$(sha256sum "$apk_path" | awk '{print $1}')" >> "$GITHUB_ENV"
           echo "MANIFEST_SHA256=$(sha256sum public/update.json | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - name: Validate production connection configuration
@@ -117,46 +116,33 @@ jobs:
           fi
 
           expected_manifest="$HOME/releases/followme/update.json"
-          expected_apk_dir="$HOME/releases/followme/apks"
           actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
-          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
-          if [ "$actual_manifest" != "$expected_manifest" ] || [ "$actual_apk_dir" != "$expected_apk_dir" ]; then
-            echo "The app updater mounts do not match the expected release directories."
+          if [ "$actual_manifest" != "$expected_manifest" ]; then
+            echo "The app updater manifest mount does not match the expected release path."
             exit 1
           fi
-          if [ ! -f "$expected_manifest" ] || [ ! -d "$expected_apk_dir" ]; then
-            echo "The existing updater manifest or APK release directory is missing."
+          if [ ! -f "$expected_manifest" ]; then
+            echo "The existing updater manifest is missing."
             exit 1
           fi
           if ! sudo -n true; then
             echo "Non-interactive sudo is required to publish into the protected updater directories."
             exit 1
           fi
-          orphaned_apk_tmp="$expected_apk_dir/.followme-1.0.25-28.apk.upload-47982851007"
-          if sudo -n test -f "$orphaned_apk_tmp"; then
-            sudo -n rm -- "$orphaned_apk_tmp"
-            echo "Removed only the APK temporary file from the failed publisher run."
-          fi
-          echo "Verified healthy Sistem Absensi app and exact updater mounts."
+          echo "Verified healthy Sistem Absensi app and updater manifest mount."
           REMOTE
 
-      - name: Transfer the APK and manifest to unique temporary files
+      - name: Transfer manifest to a unique temporary file
         run: |
           set -euo pipefail
-          apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
-          apk_tmp="/tmp/followme-${{ steps.release.outputs.apk_name }}.upload-${GITHUB_RUN_ID}"
           manifest_tmp="/tmp/followme-update-${GITHUB_RUN_ID}.json"
-          scp -i "$HOME/.ssh/production" -P "$PRODUCTION_SSH_PORT" \
-            -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-            "$apk_path" "$PRODUCTION_USER@$PRODUCTION_HOST:$apk_tmp"
           scp -i "$HOME/.ssh/production" -P "$PRODUCTION_SSH_PORT" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
             public/update.json "$PRODUCTION_USER@$PRODUCTION_HOST:$manifest_tmp"
 
-      - name: Publish APK and stage the updater manifest
+      - name: Publish and verify the updater manifest
         id: publish
         env:
-          APK_NAME: ${{ steps.release.outputs.apk_name }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           RELEASE_BUILD: ${{ steps.release.outputs.build_number }}
           RUN_ID: ${{ github.run_id }}
@@ -168,7 +154,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "APK_NAME=$APK_NAME RELEASE_VERSION=$RELEASE_VERSION RELEASE_BUILD=$RELEASE_BUILD APK_SHA256=$APK_SHA256 MANIFEST_SHA256=$MANIFEST_SHA256 APK_TMP=/tmp/followme-$APK_NAME.upload-$RUN_ID MANIFEST_TMP=/tmp/followme-update-$RUN_ID.json RUN_ID=$RUN_ID bash -se" <<'REMOTE'
+            "RELEASE_VERSION=$RELEASE_VERSION RELEASE_BUILD=$RELEASE_BUILD MANIFEST_SHA256=$MANIFEST_SHA256 MANIFEST_TMP=/tmp/followme-update-$RUN_ID.json RUN_ID=$RUN_ID bash -se" <<'REMOTE'
           set -Eeuo pipefail
           app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
           if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
@@ -177,36 +163,18 @@ jobs:
           fi
           app_id="$app_ids"
           manifest_path="$HOME/releases/followme/update.json"
-          apk_dir="$HOME/releases/followme/apks"
-          apk_target="$apk_dir/$APK_NAME"
-          latest_target="$apk_dir/followme-latest.apk"
-          apk_install_tmp="$apk_dir/.$APK_NAME.publish-$RUN_ID"
-          latest_install_tmp="$apk_dir/.followme-latest.apk.publish-$RUN_ID"
           backup="$manifest_path.rollback-$RUN_ID"
-          trap 'rm -f -- "$APK_TMP" "$MANIFEST_TMP"; sudo -n rm -f -- "$apk_install_tmp" "$latest_install_tmp" 2>/dev/null || true' EXIT
+          trap 'rm -f -- "$MANIFEST_TMP"' EXIT
 
           actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
-          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
-          if [ "$actual_manifest" != "$manifest_path" ] || [ "$actual_apk_dir" != "$apk_dir" ]; then
-            echo "Updater mount changed during publication; refusing to write."
+          if [ "$actual_manifest" != "$manifest_path" ]; then
+            echo "Updater manifest mount changed during publication; refusing to write."
             exit 1
           fi
-          if [ "$(sha256sum "$APK_TMP" | awk '{print $1}')" != "$APK_SHA256" ] ||
-            [ "$(sha256sum "$MANIFEST_TMP" | awk '{print $1}')" != "$MANIFEST_SHA256" ]; then
-            echo "Transferred APK or manifest checksum did not match."
+          if [ "$(sha256sum "$MANIFEST_TMP" | awk '{print $1}')" != "$MANIFEST_SHA256" ]; then
+            echo "Transferred manifest checksum did not match."
             exit 1
           fi
-          if sudo -n test -e "$apk_target"; then
-            if [ "$(sudo -n sha256sum "$apk_target" | awk '{print $1}')" != "$APK_SHA256" ]; then
-              echo "A different APK already exists at the versioned release path; refusing to overwrite it."
-              exit 1
-            fi
-          else
-            sudo -n install -m 0644 -- "$APK_TMP" "$apk_install_tmp"
-            sudo -n mv -- "$apk_install_tmp" "$apk_target"
-          fi
-          sudo -n install -m 0644 -- "$APK_TMP" "$latest_install_tmp"
-          sudo -n mv -- "$latest_install_tmp" "$latest_target"
 
           if sudo -n test -e "$backup"; then
             echo "A manifest rollback copy already exists for this run."
@@ -227,6 +195,53 @@ jobs:
             echo "Updater manifest staging failed; previous manifest restored."
             exit 1
           fi
-          echo "Published APK $APK_NAME for version $RELEASE_VERSION build $RELEASE_BUILD."
-          echo "Updater manifest staged at the verified host mount; previous manifest retained at $backup."
+          endpoint_hash="$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json | sha256sum | awk '{print $1}')"
+          if [ "$endpoint_hash" != "$MANIFEST_SHA256" ]; then
+            sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
+            echo "Live app still serves a different manifest; previous manifest restored."
+            exit 1
+          fi
+          echo "Published updater manifest for version $RELEASE_VERSION build $RELEASE_BUILD."
+          echo "Stable URL points to the GitHub latest signed APK asset."
+          REMOTE
+
+      - name: Verify the public updater endpoint
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://sistemabsensi.followme.id/update.json?t=$(date +%s)" \
+            --output "$RUNNER_TEMP/live-update.json"
+          python3 - "$RUNNER_TEMP/live-update.json" public/update.json <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as live_file, open(sys.argv[2]) as expected_file:
+              live = json.load(live_file)
+              expected = json.load(expected_file)
+          for key in ("version", "build_number", "download_url", "minimum_version"):
+              if live.get(key) != expected.get(key):
+                  raise SystemExit(f"Public updater manifest mismatch for {key}")
+          print("Public updater endpoint serves the pinned signed release URL.")
+          PY
+
+      - name: Restore the previous manifest if public verification failed
+        if: failure() && steps.publish.outcome == 'success'
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "RUN_ID=${GITHUB_RUN_ID} bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+          manifest_path="$HOME/releases/followme/update.json"
+          backup="$manifest_path.rollback-$RUN_ID"
+          if ! sudo -n test -f "$backup"; then
+            echo "Previous manifest backup is unavailable; refusing further changes."
+            exit 1
+          fi
+          sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
+          echo "Previous updater manifest restored."
           REMOTE
