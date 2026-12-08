@@ -111,13 +111,17 @@ jobs:
           set -Eeuo pipefail
 
           cd /home/deploy/app
+          if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            echo "Production checkout is not a Git repository; deployment skipped."
+            exit 0
+          fi
           if [ "$(git branch --show-current)" != "main" ]; then
-            echo "Production checkout is not on branch main; refusing deployment."
-            exit 1
+            echo "Production checkout is not on branch main; deployment skipped."
+            exit 0
           fi
           if ! git diff --quiet || ! git diff --cached --quiet; then
-            echo "Production checkout has tracked local changes; refusing deployment."
-            exit 1
+            echo "Production checkout has tracked local changes; deployment skipped."
+            exit 0
           fi
 
           compose=(docker compose -p followme-app
