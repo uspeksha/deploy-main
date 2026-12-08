@@ -1,0 +1,267 @@
+name: Publish Android updater release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sistem-absensi-android-updater
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish signed APK and updater manifest
+    runs-on: ubuntu-latest
+    env:
+      PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+      PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+      PRODUCTION_SSH_PORT: ${{ secrets.PRODUCTION_SSH_PORT }}
+      PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+      PRODUCTION_KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+
+    steps:
+      - name: Check out release manifest
+        uses: actions/checkout@v4
+
+      - name: Validate manifest and download the released APK
+        id: release
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import re
+          from pathlib import Path
+
+          manifest = json.loads(Path("public/update.json").read_text())
+          version = manifest.get("version")
+          build_number = manifest.get("build_number")
+          if not isinstance(version, str) or not re.fullmatch(r"\d+(?:\.\d+)*", version):
+              raise SystemExit("Invalid version in public/update.json")
+          if not isinstance(build_number, int) or build_number < 1:
+              raise SystemExit("Invalid build_number in public/update.json")
+
+          tag = f"followme-v{version}-{build_number}"
+          apk_name = f"followme-{version}-{build_number}.apk"
+          download_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
+          if manifest.get("download_url") != download_url:
+              raise SystemExit("Updater manifest URL does not match the expected signed release asset")
+
+          print(f"version={version}")
+          print(f"build_number={build_number}")
+          print(f"apk_name={apk_name}")
+          print(f"download_url={download_url}")
+          PY
+
+          apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
+          curl --fail --location --retry 3 --silent --show-error \
+            "${{ steps.release.outputs.download_url }}" \
+            --output "$apk_path"
+          test "$(stat -c '%s' "$apk_path")" -gt 50000000
+          unzip -tq "$apk_path" >/dev/null
+          echo "APK_SHA256=$(sha256sum "$apk_path" | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "MANIFEST_SHA256=$(sha256sum public/update.json | awk '{print $1}')" >> "$GITHUB_ENV"
+
+      - name: Validate production connection configuration
+        run: |
+          missing=0
+          if [ -z "$PRODUCTION_HOST" ]; then echo "Missing PRODUCTION_HOST"; missing=1; fi
+          if [ -z "$PRODUCTION_USER" ]; then echo "Missing PRODUCTION_USER"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_PORT" ]; then echo "Missing PRODUCTION_SSH_PORT"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_KEY" ]; then echo "Missing PRODUCTION_SSH_KEY"; missing=1; fi
+          if [ -z "$PRODUCTION_KNOWN_HOSTS" ]; then echo "Missing PRODUCTION_KNOWN_HOSTS"; missing=1; fi
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRODUCTION_SSH_KEY" > "$HOME/.ssh/production"
+          printf '%s\n' "$PRODUCTION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
+
+      - name: Verify only the updater mount on the healthy app target
+        run: |
+          set -euo pipefail
+          remote_home="$(ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" 'printf "%s\\n" "$HOME"')"
+          if [[ ! "$remote_home" =~ ^/home/[^/]+$ ]]; then
+            echo "Production home path did not match the expected deployment account."
+            exit 1
+          fi
+          echo "REMOTE_HOME=$remote_home" >> "$GITHUB_ENV"
+
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+          app_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one Sistem Absensi app container at port 8081."
+            exit 1
+          fi
+
+          app_id="$app_ids"
+          if [ "$(docker port "$app_id" 80/tcp)" != "127.0.0.1:8081" ]; then
+            echo "The verified app target is not bound exclusively to 127.0.0.1:8081."
+            exit 1
+          fi
+          if ! curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The existing Sistem Absensi health check failed."
+            exit 1
+          fi
+
+          expected_manifest="$HOME/releases/followme/update.json"
+          expected_apk_dir="$HOME/releases/followme/apks"
+          actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          if [ "$actual_manifest" != "$expected_manifest" ] || [ "$actual_apk_dir" != "$expected_apk_dir" ]; then
+            echo "The app updater mounts do not match the expected release directories."
+            exit 1
+          fi
+          if [ ! -f "$expected_manifest" ] || [ ! -d "$expected_apk_dir" ]; then
+            echo "The existing updater manifest or APK release directory is missing."
+            exit 1
+          fi
+          echo "Verified healthy Sistem Absensi app and exact updater mounts."
+          REMOTE
+
+      - name: Transfer the APK and manifest to unique temporary files
+        run: |
+          set -euo pipefail
+          apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
+          apk_tmp="$REMOTE_HOME/releases/followme/apks/.${{ steps.release.outputs.apk_name }}.upload-${GITHUB_RUN_ID}"
+          manifest_tmp="$REMOTE_HOME/releases/followme/.update.json.upload-${GITHUB_RUN_ID}"
+          scp -i "$HOME/.ssh/production" -P "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            "$apk_path" "$PRODUCTION_USER@$PRODUCTION_HOST:$apk_tmp"
+          scp -i "$HOME/.ssh/production" -P "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            public/update.json "$PRODUCTION_USER@$PRODUCTION_HOST:$manifest_tmp"
+
+      - name: Publish APK first and atomically switch the manifest
+        id: publish
+        env:
+          APK_NAME: ${{ steps.release.outputs.apk_name }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_BUILD: ${{ steps.release.outputs.build_number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "APK_NAME=$APK_NAME APK_SHA256=$APK_SHA256 MANIFEST_SHA256=$MANIFEST_SHA256 RUN_ID=$RUN_ID bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+          app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "The verified app target changed before updater publication."
+            exit 1
+          fi
+          app_id="$app_ids"
+          manifest_path="$HOME/releases/followme/update.json"
+          apk_dir="$HOME/releases/followme/apks"
+          apk_target="$apk_dir/$APK_NAME"
+          apk_tmp="$apk_dir/.$APK_NAME.upload-$RUN_ID"
+          manifest_tmp="$HOME/releases/followme/.update.json.upload-$RUN_ID"
+          backup="$manifest_path.rollback-$RUN_ID"
+          trap 'rm -f -- "$apk_tmp" "$manifest_tmp"' EXIT
+
+          actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          if [ "$actual_manifest" != "$manifest_path" ] || [ "$actual_apk_dir" != "$apk_dir" ]; then
+            echo "Updater mount changed during publication; refusing to write."
+            exit 1
+          fi
+          if [ "$(sha256sum "$apk_tmp" | awk '{print $1}')" != "$APK_SHA256" ] ||
+            [ "$(sha256sum "$manifest_tmp" | awk '{print $1}')" != "$MANIFEST_SHA256" ]; then
+            echo "Transferred APK or manifest checksum did not match."
+            exit 1
+          fi
+          if [ -e "$apk_target" ]; then
+            if [ "$(sha256sum "$apk_target" | awk '{print $1}')" != "$APK_SHA256" ]; then
+              echo "A different APK already exists at the versioned release path; refusing to overwrite it."
+              exit 1
+            fi
+            rm -f -- "$apk_tmp"
+          else
+            chmod 0644 "$apk_tmp"
+            mv -- "$apk_tmp" "$apk_target"
+          fi
+
+          if [ -e "$backup" ]; then
+            echo "A manifest rollback copy already exists for this run."
+            exit 1
+          fi
+          cp -p -- "$manifest_path" "$backup"
+          chmod 0644 "$manifest_tmp"
+          mv -- "$manifest_tmp" "$manifest_path"
+
+          container_hash="$(docker exec "$app_id" sha256sum /var/www/html/public/update.json | awk '{print $1}')"
+          local_hash="$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json | sha256sum | awk '{print $1}')"
+          if [ "$container_hash" != "$MANIFEST_SHA256" ] || [ "$local_hash" != "$MANIFEST_SHA256" ]; then
+            cp -p -- "$backup" "$manifest_path"
+            echo "Updater manifest verification failed; previous manifest restored."
+            exit 1
+          fi
+          echo "Published APK $APK_NAME for version $RELEASE_VERSION build $RELEASE_BUILD."
+          echo "Previous updater manifest retained at $backup."
+          REMOTE
+
+      - name: Verify the public updater endpoint
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://sistemabsensi.followme.id/update.json?t=$(date +%s)" \
+            --output "$RUNNER_TEMP/live-update.json"
+          python3 - "$RUNNER_TEMP/live-update.json" public/update.json <<'PY'
+          import json
+          import sys
+
+          live = json.load(open(sys.argv[1]))
+          expected = json.load(open(sys.argv[2]))
+          for key in ("version", "build_number", "download_url", "minimum_version"):
+              if live.get(key) != expected.get(key):
+                  raise SystemExit(f"Public updater manifest mismatch for {key}")
+          print("Public updater endpoint serves the released APK manifest.")
+          PY
+
+      - name: Restore the previous manifest if public verification failed
+        if: failure() && steps.publish.outcome == 'success'
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "RUN_ID=${GITHUB_RUN_ID} bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+          manifest_path="$HOME/releases/followme/update.json"
+          backup="$manifest_path.rollback-$RUN_ID"
+          if [ ! -f "$backup" ]; then
+            echo "Previous manifest backup is unavailable; refusing further changes."
+            exit 1
+          fi
+          restore_tmp="$HOME/releases/followme/.update.json.restore-$RUN_ID"
+          cp -p -- "$backup" "$restore_tmp"
+          mv -- "$restore_tmp" "$manifest_path"
+          echo "Previous public updater manifest restored."
+          REMOTE
