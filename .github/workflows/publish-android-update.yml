@@ -44,9 +44,9 @@ jobs:
 
           tag = f"followme-v{version}-{build_number}"
           apk_name = f"followme-{version}-{build_number}.apk"
-            release_apk_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
-            stable_download_url = "https://sistemabsensi.followme.id/releases/followme-latest.apk"
-            if manifest.get("download_url") != stable_download_url:
+          release_apk_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
+          stable_download_url = "https://sistemabsensi.followme.id/releases/followme-latest.apk"
+          if manifest.get("download_url") != stable_download_url:
               raise SystemExit("Updater manifest URL does not match the pinned production APK URL")
 
           print(f"version={version}")
