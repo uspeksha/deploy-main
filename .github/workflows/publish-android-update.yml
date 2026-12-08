@@ -44,14 +44,16 @@ jobs:
 
           tag = f"followme-v{version}-{build_number}"
           apk_name = f"followme-{version}-{build_number}.apk"
-          download_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
-          if manifest.get("download_url") != download_url:
-              raise SystemExit("Updater manifest URL does not match the expected signed release asset")
+            release_apk_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
+            stable_download_url = "https://sistemabsensi.followme.id/releases/followme-latest.apk"
+            if manifest.get("download_url") != stable_download_url:
+              raise SystemExit("Updater manifest URL does not match the pinned production APK URL")
 
           print(f"version={version}")
           print(f"build_number={build_number}")
           print(f"apk_name={apk_name}")
-          print(f"download_url={download_url}")
+          print(f"release_apk_url={release_apk_url}")
+          print(f"stable_download_url={stable_download_url}")
           PY
 
       - name: Download and verify the released APK
@@ -59,7 +61,7 @@ jobs:
           set -euo pipefail
           apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
           curl --fail --location --retry 3 --silent --show-error \
-            "${{ steps.release.outputs.download_url }}" \
+            "${{ steps.release.outputs.release_apk_url }}" \
             --output "$apk_path"
           test "$(stat -c '%s' "$apk_path")" -gt 50000000
           unzip -tq "$apk_path" >/dev/null
@@ -177,9 +179,11 @@ jobs:
           manifest_path="$HOME/releases/followme/update.json"
           apk_dir="$HOME/releases/followme/apks"
           apk_target="$apk_dir/$APK_NAME"
+          latest_target="$apk_dir/followme-latest.apk"
           apk_install_tmp="$apk_dir/.$APK_NAME.publish-$RUN_ID"
+          latest_install_tmp="$apk_dir/.followme-latest.apk.publish-$RUN_ID"
           backup="$manifest_path.rollback-$RUN_ID"
-          trap 'rm -f -- "$APK_TMP" "$MANIFEST_TMP"; sudo -n rm -f -- "$apk_install_tmp" 2>/dev/null || true' EXIT
+          trap 'rm -f -- "$APK_TMP" "$MANIFEST_TMP"; sudo -n rm -f -- "$apk_install_tmp" "$latest_install_tmp" 2>/dev/null || true' EXIT
 
           actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
           actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
@@ -201,6 +205,8 @@ jobs:
             sudo -n install -m 0644 -- "$APK_TMP" "$apk_install_tmp"
             sudo -n mv -- "$apk_install_tmp" "$apk_target"
           fi
+          sudo -n install -m 0644 -- "$APK_TMP" "$latest_install_tmp"
+          sudo -n mv -- "$latest_install_tmp" "$latest_target"
 
           if sudo -n test -e "$backup"; then
             echo "A manifest rollback copy already exists for this run."
