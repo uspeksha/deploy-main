@@ -166,7 +166,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "APK_NAME=$APK_NAME APK_SHA256=$APK_SHA256 MANIFEST_SHA256=$MANIFEST_SHA256 APK_TMP=/tmp/followme-$APK_NAME.upload-$RUN_ID MANIFEST_TMP=/tmp/followme-update-$RUN_ID.json RUN_ID=$RUN_ID bash -se" <<'REMOTE'
+            "APK_NAME=$APK_NAME RELEASE_VERSION=$RELEASE_VERSION RELEASE_BUILD=$RELEASE_BUILD APK_SHA256=$APK_SHA256 MANIFEST_SHA256=$MANIFEST_SHA256 APK_TMP=/tmp/followme-$APK_NAME.upload-$RUN_ID MANIFEST_TMP=/tmp/followme-update-$RUN_ID.json RUN_ID=$RUN_ID bash -se" <<'REMOTE'
           set -Eeuo pipefail
           app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
           if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
