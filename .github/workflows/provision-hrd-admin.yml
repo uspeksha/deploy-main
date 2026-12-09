@@ -3,9 +3,20 @@ name: Provision HRD Admin Account
 on:
   workflow_dispatch:
     inputs:
-      email:
-        description: Email address for the HRD account and password reset link
+      action:
+        description: Provision one HRD account or deactivate specified HRD accounts
         required: true
+        type: choice
+        options:
+          - provision
+          - deactivate
+      email:
+        description: One email for provision; two comma-separated emails for deactivate
+        required: true
+        type: string
+      confirmation:
+        description: For deactivation, enter DEACTIVATE TWO HRD ACCOUNTS
+        required: false
         type: string
 
 permissions:
@@ -25,7 +36,9 @@ jobs:
       PRODUCTION_SSH_PORT: ${{ secrets.PRODUCTION_SSH_PORT }}
       PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
       PRODUCTION_KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
-      HRD_EMAIL: ${{ inputs.email }}
+      HRD_ACTION: ${{ inputs.action }}
+      HRD_EMAILS: ${{ inputs.email }}
+      HRD_CONFIRMATION: ${{ inputs.confirmation }}
 
     steps:
       - name: Validate provisioning target
@@ -37,8 +50,26 @@ jobs:
           if [ -z "$PRODUCTION_SSH_KEY" ]; then echo "Missing PRODUCTION_SSH_KEY"; missing=1; fi
           if [ -z "$PRODUCTION_KNOWN_HOSTS" ]; then echo "Missing PRODUCTION_KNOWN_HOSTS"; missing=1; fi
           if [ "$missing" -ne 0 ]; then exit 1; fi
-          if [[ ! "$HRD_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-            echo "A valid HRD account email is required."
+          if [[ "$HRD_ACTION" == "provision" ]]; then
+            if [[ ! "$HRD_EMAILS" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+              echo "A valid HRD account email is required."
+              exit 1
+            fi
+          elif [[ "$HRD_ACTION" == "deactivate" ]]; then
+            if [ "$HRD_CONFIRMATION" != "DEACTIVATE TWO HRD ACCOUNTS" ]; then
+              echo "Exact deactivation confirmation is required."
+              exit 1
+            fi
+            IFS=',' read -r -a emails <<< "$HRD_EMAILS"
+            if [ "${#emails[@]}" -ne 2 ] ||
+              [[ ! "${emails[0]}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] ||
+              [[ ! "${emails[1]}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] ||
+              [[ "${emails[0],,}" == "${emails[1],,}" ]]; then
+              echo "Exactly two distinct valid HRD account emails are required."
+              exit 1
+            fi
+          else
+            echo "Unsupported HRD account action."
             exit 1
           fi
 
@@ -49,9 +80,10 @@ jobs:
           printf '%s\n' "$PRODUCTION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
 
-      - name: Create account and send password reset link
+      - name: Apply HRD account action
         run: |
-          printf -v remote_email '%q' "$HRD_EMAIL"
+          printf -v remote_action '%q' "$HRD_ACTION"
+          printf -v remote_emails '%q' "$HRD_EMAILS"
           ssh \
             -i "$HOME/.ssh/production" \
             -p "$PRODUCTION_SSH_PORT" \
@@ -59,7 +91,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "HRD_EMAIL=$remote_email bash -se" <<'REMOTE'
+            "HRD_ACTION=$remote_action HRD_EMAILS=$remote_emails bash -se" <<'REMOTE'
           set -Eeuo pipefail
 
           app_container_ids="$(docker ps \
@@ -120,7 +152,44 @@ jobs:
           $app = require "bootstrap/app.php";
           $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
-          $email = $argv[1];
+          $action = $argv[1];
+          $emailInput = $argv[2];
+
+          if ($action === "deactivate") {
+              $emails = array_map("trim", explode(",", $emailInput));
+              if (count($emails) !== 2 || count(array_unique(array_map("strtolower", $emails))) !== 2) {
+                  fwrite(STDERR, "Exactly two distinct HRD emails are required; no changes were made.\n");
+                  exit(2);
+              }
+
+              foreach ($emails as $email) {
+                  if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                      fwrite(STDERR, "Both HRD email addresses must be valid; no changes were made.\n");
+                      exit(2);
+                  }
+              }
+
+              Illuminate\Support\Facades\DB::transaction(function () use ($emails): void {
+                  $users = App\Models\User::whereIn("email", $emails)->lockForUpdate()->get();
+                  if ($users->count() !== 2 || $users->contains(fn ($user) => $user->role !== "hrd")) {
+                      throw new RuntimeException("Both specified accounts must exist as HRD accounts; no changes were made.");
+                  }
+
+                  foreach ($users as $user) {
+                      $user->update(["is_active" => false]);
+                  }
+              });
+
+              echo "Both specified HRD accounts were deactivated. Accounts and related data were preserved.\n";
+              exit(0);
+          }
+
+          if ($action !== "provision") {
+              fwrite(STDERR, "Unsupported HRD account action; no changes were made.\n");
+              exit(2);
+          }
+
+          $email = $emailInput;
           $user = App\Models\User::where("email", $email)->first();
 
           if ($user && $user->role !== "hrd") {
@@ -164,7 +233,7 @@ jobs:
           }
 
           echo "The production HRD account is active and a password reset email was sent.\n";
-          ' "$HRD_EMAIL"
+          ' "$HRD_ACTION" "$HRD_EMAILS"
 
           if ! curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/up >/dev/null; then
             echo "The app health check failed after provisioning."
