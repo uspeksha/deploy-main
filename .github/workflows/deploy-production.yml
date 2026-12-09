@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       remove_failed_release_image:
-        description: Remove only the confirmed unused image from the previous failed deployment
+        description: Remove only enumerated unused Sistem Absensi release images
         required: false
         type: boolean
         default: false
@@ -29,7 +29,6 @@ jobs:
       RELEASE_IMAGE: deploy-main:release-${{ github.sha }}
       ROLLBACK_TAG: deploy-main:rollback-${{ github.run_id }}
       LOGIN_VIEW_UPLOAD: /tmp/followme-login-${{ github.run_id }}.blade.php
-      FAILED_RELEASE_IMAGE: deploy-main:release-7f1aa6cfecaf5246e89e27e3c92d842c643f7e7f
 
     steps:
       - name: Validate deployment configuration
@@ -137,7 +136,7 @@ jobs:
           echo "Verified one healthy followme-app app container at 127.0.0.1:8081. No production changes made."
           REMOTE
 
-      - name: Remove only the confirmed unused failed release image
+      - name: Reclaim only verified unused release images
         if: inputs.remove_failed_release_image
         run: |
           ssh \
@@ -147,39 +146,66 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "FAILED_RELEASE_IMAGE=$FAILED_RELEASE_IMAGE bash -se" <<'REMOTE'
+            'bash -se' <<'REMOTE'
           set -Eeuo pipefail
 
-          expected_image="deploy-main:release-7f1aa6cfecaf5246e89e27e3c92d842c643f7e7f"
-          if [ "$FAILED_RELEASE_IMAGE" != "$expected_image" ]; then
-            echo "Refusing to remove an image other than the confirmed failed release."
-            exit 1
-          fi
-          image_id="$(docker image inspect --format='{{.Id}}' "$FAILED_RELEASE_IMAGE")"
-          image_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$FAILED_RELEASE_IMAGE")"
-          if [ "$image_tags" != "$FAILED_RELEASE_IMAGE" ]; then
-            echo "The failed release image has additional tags; refusing to remove it."
-            exit 1
-          fi
-
+          image_groups=(
+            "deploy-main:release-ce4db34d9ed110035eda53bd613772c04aeb447d|deploy-main:rollback-47981553560"
+            "deploy-main:release-148ba70c2310fc9c578dedeae9a5f109693ba039|deploy-main:rollback-47281862408"
+            "deploy-main:release-b95918da464e9ed8a858ce0781106a71efeecd2b|deploy-main:rollback-47268935715"
+            "deploy-main:release-cb5453097c3319b50db8ca91e2a494fc95361cd1|deploy-main:rollback-44459357548|deploy-main:rollback-44471446081"
+            "deploy-main:release-50fd7d8874c26f8ac4163b872acd777b6f8d7e2e|deploy-main:rollback-44455167906"
+          )
           container_ids="$(docker ps -aq)"
-          while IFS= read -r container_id; do
-            [ -n "$container_id" ] || continue
-            container_image_id="$(docker inspect --format='{{.Image}}' "$container_id")"
-            if [ "$container_image_id" = "$image_id" ]; then
-              container_name="$(docker inspect --format='{{.Name}}' "$container_id" | sed 's#^/##')"
-              echo "Image is referenced by container $container_name; refusing to remove it."
+
+          for group in "${image_groups[@]}"; do
+            IFS='|' read -r -a image_refs <<< "$group"
+            if ! docker image inspect "${image_refs[0]}" >/dev/null 2>&1; then
+              for image_ref in "${image_refs[@]}"; do
+                if docker image inspect "$image_ref" >/dev/null 2>&1; then
+                  echo "A release image group is only partially present; refusing to continue."
+                  exit 1
+                fi
+              done
+              echo "Release image group already removed: ${image_refs[0]}"
+              continue
+            fi
+
+            image_id="$(docker image inspect --format='{{.Id}}' "${image_refs[0]}")"
+            image_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$image_id")"
+            expected_tags="$(printf '%s\n' "${image_refs[@]}" | sort)"
+            actual_tags="$(printf '%s\n' "$image_tags" | sed '/^$/d' | sort)"
+            if [ "$actual_tags" != "$expected_tags" ]; then
+              echo "A release image tag set changed; refusing to remove $image_id."
               exit 1
             fi
-          done <<< "$container_ids"
 
-          echo "Removing only unused image reference $FAILED_RELEASE_IMAGE ($image_id)."
-          docker image rm "$FAILED_RELEASE_IMAGE"
-          if docker image inspect "$FAILED_RELEASE_IMAGE" >/dev/null 2>&1; then
-            echo "Failed release image reference still exists after removal."
+            while IFS= read -r container_id; do
+              [ -n "$container_id" ] || continue
+              container_image_id="$(docker inspect --format='{{.Image}}' "$container_id")"
+              if [ "$container_image_id" = "$image_id" ]; then
+                container_name="$(docker inspect --format='{{.Name}}' "$container_id" | sed 's#^/##')"
+                echo "Image is referenced by container $container_name; refusing to remove it."
+                exit 1
+              fi
+            done <<< "$container_ids"
+
+            echo "Removing only confirmed unused release image tags ($image_id):"
+            printf '  %s\n' "${image_refs[@]}"
+            docker image rm "${image_refs[@]}"
+            for image_ref in "${image_refs[@]}"; do
+              if docker image inspect "$image_ref" >/dev/null 2>&1; then
+                echo "A release image reference still exists after removal: $image_ref"
+                exit 1
+              fi
+            done
+          done
+          df -h /var/lib/docker
+          available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
+          if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
+            echo "Less than 1.5 GiB is available; refusing to transfer or replace the app."
             exit 1
           fi
-          df -h /var/lib/docker
           REMOTE
 
       - name: Build release image from the validated main source
