@@ -2,6 +2,10 @@
 
 use App\Models\User;
 
+test('session cookie uses an app-specific name', function () {
+    expect(config('session.cookie'))->toBe('sistemabsensi_session');
+});
+
 test('login screen can be rendered', function () {
     $response = $this->get('/login');
 
