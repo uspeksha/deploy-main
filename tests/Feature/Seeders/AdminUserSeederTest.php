@@ -20,6 +20,20 @@ it('creates the initial HRD login only with explicitly configured credentials', 
         ->and(Hash::check('unique-test-password', $hrd->password))->toBeTrue();
 });
 
+it('chooses the next unused employee id for a new HRD login', function () {
+    config([
+        'services.hrd_admin.email' => 'another-hrd@example.com',
+        'services.hrd_admin.password' => 'unique-test-password',
+    ]);
+
+    User::factory()->create(['id_karyawan' => 'HRD001']);
+
+    $this->seed(AdminUserSeeder::class);
+
+    expect(User::where('email', 'another-hrd@example.com')->value('id_karyawan'))
+        ->toBe('HRD002');
+});
+
 it('does not overwrite an existing HRD login when the seeder is rerun', function () {
     config([
         'services.hrd_admin.email' => 'existing-hrd@example.com',

@@ -46,12 +46,17 @@ class AdminUserSeeder extends Seeder
             throw new RuntimeException('HRD_ADMIN_PASSWORD must be at least 12 characters.');
         }
 
+        $employeeNumber = 1;
+        do {
+            $employeeId = sprintf('HRD%03d', $employeeNumber++);
+        } while (User::where('id_karyawan', $employeeId)->exists());
+
         User::create([
             'name' => 'HRD Manager',
             'email' => $email,
             'role' => 'hrd',
             'is_admin' => true,
-            'id_karyawan' => 'HRD001',
+            'id_karyawan' => $employeeId,
             'departemen' => 'HRD',
             'employment_type' => 'organik',
             'password' => Hash::make($password),
