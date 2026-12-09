@@ -29,7 +29,7 @@ jobs:
       RELEASE_IMAGE: deploy-main:release-${{ github.sha }}
       ROLLBACK_TAG: deploy-main:rollback-${{ github.run_id }}
       LOGIN_VIEW_UPLOAD: /tmp/followme-login-${{ github.run_id }}.blade.php
-      FAILED_RELEASE_IMAGE: deploy-main:release-7f1aa6cfecaf5246e89e27e3c92d842c643f7e7f
+      FAILED_RELEASE_IMAGE: deploy-main:release-07f89c11c50d95af21edc68eb9049f3e8968a9d4
 
     steps:
       - name: Validate deployment configuration
@@ -150,15 +150,17 @@ jobs:
             "FAILED_RELEASE_IMAGE=$FAILED_RELEASE_IMAGE bash -se" <<'REMOTE'
           set -Eeuo pipefail
 
-          expected_image="deploy-main:release-7f1aa6cfecaf5246e89e27e3c92d842c643f7e7f"
+          expected_image="deploy-main:release-07f89c11c50d95af21edc68eb9049f3e8968a9d4"
           if [ "$FAILED_RELEASE_IMAGE" != "$expected_image" ]; then
             echo "Refusing to remove an image other than the confirmed failed release."
             exit 1
           fi
           image_id="$(docker image inspect --format='{{.Id}}' "$FAILED_RELEASE_IMAGE")"
           image_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$FAILED_RELEASE_IMAGE")"
-          if [ "$image_tags" != "$FAILED_RELEASE_IMAGE" ]; then
-            echo "The failed release image has additional tags; refusing to remove it."
+          expected_tags="$(printf '%s\n' "$FAILED_RELEASE_IMAGE" deploy-main:local | sort)"
+          actual_tags="$(printf '%s\n' "$image_tags" | sed '/^$/d' | sort)"
+          if [ "$actual_tags" != "$expected_tags" ]; then
+            echo "The failed release image tag set changed; refusing to remove it."
             exit 1
           fi
 
@@ -173,10 +175,12 @@ jobs:
             fi
           done <<< "$container_ids"
 
-          echo "Removing only unused image reference $FAILED_RELEASE_IMAGE ($image_id)."
-          docker image rm "$FAILED_RELEASE_IMAGE"
-          if docker image inspect "$FAILED_RELEASE_IMAGE" >/dev/null 2>&1; then
-            echo "Failed release image reference still exists after removal."
+          echo "Removing only unused failed release image tags ($image_id):"
+          printf '  %s\n  %s\n' "$FAILED_RELEASE_IMAGE" deploy-main:local
+          docker image rm "$FAILED_RELEASE_IMAGE" deploy-main:local
+          if docker image inspect "$FAILED_RELEASE_IMAGE" >/dev/null 2>&1 ||
+            docker image inspect deploy-main:local >/dev/null 2>&1; then
+            echo "A failed release image reference still exists after removal."
             exit 1
           fi
           df -h /var/lib/docker
