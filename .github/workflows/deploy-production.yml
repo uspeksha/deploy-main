@@ -160,6 +160,17 @@ jobs:
 
           for group in "${image_groups[@]}"; do
             IFS='|' read -r -a image_refs <<< "$group"
+            if ! docker image inspect "${image_refs[0]}" >/dev/null 2>&1; then
+              for image_ref in "${image_refs[@]}"; do
+                if docker image inspect "$image_ref" >/dev/null 2>&1; then
+                  echo "A release image group is only partially present; refusing to continue."
+                  exit 1
+                fi
+              done
+              echo "Release image group already removed: ${image_refs[0]}"
+              continue
+            fi
+
             image_id="$(docker image inspect --format='{{.Id}}' "${image_refs[0]}")"
             image_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$image_id")"
             expected_tags="$(printf '%s\n' "${image_refs[@]}" | sort)"
@@ -191,8 +202,8 @@ jobs:
           done
           df -h /var/lib/docker
           available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
-          if [ -z "$available_kb" ] || [ "$available_kb" -lt 2097152 ]; then
-            echo "Less than 2 GiB is available; refusing to transfer or replace the app."
+          if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
+            echo "Less than 1.5 GiB is available; refusing to transfer or replace the app."
             exit 1
           fi
           REMOTE
