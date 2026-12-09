@@ -39,12 +39,32 @@ it('does not overwrite an existing HRD login when the seeder is rerun', function
         ->and(User::where('email', 'existing-hrd@example.com')->count())->toBe(1);
 });
 
+it('prompts securely for HRD credentials when they are not configured', function () {
+    config([
+        'services.hrd_admin.email' => null,
+        'services.hrd_admin.password' => null,
+    ]);
+
+    $this->artisan('db:seed', [
+        '--class' => AdminUserSeeder::class,
+        '--force' => true,
+    ])
+        ->expectsQuestion('HRD account email', 'prompted-hrd@example.com')
+        ->expectsQuestion('HRD account password', 'unique-prompted-password')
+        ->expectsQuestion('Confirm HRD account password', 'unique-prompted-password')
+        ->assertExitCode(0);
+
+    $hrd = User::where('email', 'prompted-hrd@example.com')->firstOrFail();
+
+    expect(Hash::check('unique-prompted-password', $hrd->password))->toBeTrue();
+});
+
 it('requires explicit bootstrap credentials before creating an HRD login', function () {
     config([
         'services.hrd_admin.email' => null,
         'services.hrd_admin.password' => null,
     ]);
 
-    expect(fn () => $this->seed(AdminUserSeeder::class))
+    expect(fn () => (new AdminUserSeeder)->run())
         ->toThrow(RuntimeException::class, 'Set HRD_ADMIN_EMAIL');
 });

@@ -1,0 +1,173 @@
+name: Provision HRD Admin Account
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: Email address for the HRD account and password reset link
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sistem-absensi-production
+  cancel-in-progress: false
+
+jobs:
+  provision-hrd-admin:
+    name: Provision HRD account on production app
+    runs-on: ubuntu-latest
+    env:
+      PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+      PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+      PRODUCTION_SSH_PORT: ${{ secrets.PRODUCTION_SSH_PORT }}
+      PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+      PRODUCTION_KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+      HRD_EMAIL: ${{ inputs.email }}
+
+    steps:
+      - name: Validate provisioning target
+        run: |
+          missing=0
+          if [ -z "$PRODUCTION_HOST" ]; then echo "Missing PRODUCTION_HOST"; missing=1; fi
+          if [ -z "$PRODUCTION_USER" ]; then echo "Missing PRODUCTION_USER"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_PORT" ]; then echo "Missing PRODUCTION_SSH_PORT"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_KEY" ]; then echo "Missing PRODUCTION_SSH_KEY"; missing=1; fi
+          if [ -z "$PRODUCTION_KNOWN_HOSTS" ]; then echo "Missing PRODUCTION_KNOWN_HOSTS"; missing=1; fi
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+          if [[ ! "$HRD_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+            echo "A valid HRD account email is required."
+            exit 1
+          fi
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRODUCTION_SSH_KEY" > "$HOME/.ssh/production"
+          printf '%s\n' "$PRODUCTION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
+
+      - name: Create account and send password reset link
+        run: |
+          printf -v remote_email '%q' "$HRD_EMAIL"
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "HRD_EMAIL=$remote_email bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+
+          app_container_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_container_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one running Sistem Absensi app container; refusing to continue."
+            exit 1
+          fi
+          app_container="$app_container_ids"
+          if [ "$(docker port "$app_container" 80/tcp)" != "127.0.0.1:8081" ]; then
+            echo "The target app is not bound exclusively to 127.0.0.1:8081; refusing to continue."
+            exit 1
+          fi
+
+          production_dir="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$app_container")"
+          config_files="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "$app_container")"
+          if [ -z "$production_dir" ] || [ ! -d "$production_dir" ] || [ -z "$config_files" ]; then
+            echo "Could not resolve the Sistem Absensi Compose configuration."
+            exit 1
+          fi
+
+          if ! sudo -n true; then
+            echo "Non-interactive sudo is required to read the production Compose configuration."
+            exit 1
+          fi
+          compose=(sudo -n docker compose -p followme-app --project-directory "$production_dir")
+          IFS=',' read -r -a config_paths <<< "$config_files"
+          for config_path in "${config_paths[@]}"; do
+            case "$config_path" in
+              "$production_dir"/*) ;;
+              *)
+                echo "A Compose config resolves outside the Sistem Absensi project."
+                exit 1
+                ;;
+            esac
+            if [ ! -f "$config_path" ]; then
+              echo "A Sistem Absensi Compose config is missing."
+              exit 1
+            fi
+            compose+=(-f "$config_path")
+          done
+
+          services="$("${compose[@]}" config --services)"
+          if ! grep -Fxq app <<< "$services"; then
+            echo "The production Compose configuration does not define the app service."
+            exit 1
+          fi
+          if ! curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The production app health check failed; refusing to modify the database."
+            exit 1
+          fi
+
+          "${compose[@]}" exec -T app php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+          $email = $argv[1];
+          $user = App\Models\User::where("email", $email)->first();
+
+          if ($user && $user->role !== "hrd") {
+              fwrite(STDERR, "That email belongs to a non-HRD account; no changes were made.\n");
+              exit(2);
+          }
+
+          if ($user && ! $user->is_active) {
+              fwrite(STDERR, "The existing HRD account is inactive; no changes were made.\n");
+              exit(2);
+          }
+
+          if (! $user) {
+              config([
+                  "services.hrd_admin.email" => $email,
+                  "services.hrd_admin.password" => bin2hex(random_bytes(32)),
+              ]);
+
+              $exitCode = Illuminate\Support\Facades\Artisan::call("db:seed", [
+                  "--class" => Database\Seeders\AdminUserSeeder::class,
+                  "--force" => true,
+              ]);
+
+              if ($exitCode !== 0) {
+                  fwrite(STDERR, "The HRD account seeder failed.\n");
+                  exit($exitCode);
+              }
+
+              $user = App\Models\User::where("email", $email)->first();
+          }
+
+          if (! $user || $user->role !== "hrd" || ! $user->is_active) {
+              fwrite(STDERR, "The production HRD account could not be verified.\n");
+              exit(1);
+          }
+
+          $status = Illuminate\Support\Facades\Password::sendResetLink(["email" => $email]);
+          if ($status !== Illuminate\Support\Facades\Password::RESET_LINK_SENT) {
+              fwrite(STDERR, "The account is ready, but the password reset email could not be sent: {$status}\n");
+              exit(1);
+          }
+
+          echo "The production HRD account is active and a password reset email was sent.\n";
+          ' "$HRD_EMAIL"
+
+          if ! curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The app health check failed after provisioning."
+            exit 1
+          fi
+          REMOTE

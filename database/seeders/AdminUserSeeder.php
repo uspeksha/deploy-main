@@ -13,7 +13,16 @@ class AdminUserSeeder extends Seeder
     {
         $email = config('services.hrd_admin.email');
         if (! is_string($email) || trim($email) === '') {
-            throw new RuntimeException('Set HRD_ADMIN_EMAIL before creating the HRD account.');
+            if (! isset($this->command)) {
+                throw new RuntimeException('Set HRD_ADMIN_EMAIL or run this seeder interactively.');
+            }
+
+            $email = $this->command->ask('HRD account email');
+        }
+
+        $email = is_string($email) ? trim($email) : '';
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new RuntimeException('A valid HRD_ADMIN_EMAIL is required.');
         }
 
         if (User::where('email', $email)->exists()) {
@@ -21,8 +30,20 @@ class AdminUserSeeder extends Seeder
         }
 
         $password = config('services.hrd_admin.password');
-        if (! is_string($password) || strlen($password) < 12) {
-            throw new RuntimeException('Set a unique HRD_ADMIN_PASSWORD of at least 12 characters.');
+        if (! is_string($password) || $password === '') {
+            if (! isset($this->command)) {
+                throw new RuntimeException('Set HRD_ADMIN_PASSWORD or run this seeder interactively.');
+            }
+
+            $password = $this->command->secret('HRD account password');
+            $confirmation = $this->command->secret('Confirm HRD account password');
+            if (! is_string($password) || $password !== $confirmation) {
+                throw new RuntimeException('The HRD account passwords did not match.');
+            }
+        }
+
+        if (strlen($password) < 12) {
+            throw new RuntimeException('HRD_ADMIN_PASSWORD must be at least 12 characters.');
         }
 
         User::create([
