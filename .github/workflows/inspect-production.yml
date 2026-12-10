@@ -145,6 +145,28 @@ jobs:
               echo
               echo "app_container_mounts:"
               docker inspect --format='{{range .Mounts}}{{println .Source " -> " .Destination}}{{end}}' "$app_id"
+              echo "firebase_push_configuration:"
+              docker exec "$app_id" php -r '
+          require "/var/www/html/vendor/autoload.php";
+          $env = [];
+          $envPath = "/var/www/html/.env";
+          if (is_readable($envPath)) {
+              $env = Dotenv\Dotenv::parse(file_get_contents($envPath));
+          }
+          $projectId = getenv("FIREBASE_PROJECT_ID") ?: ($env["FIREBASE_PROJECT_ID"] ?? "");
+          $credentialsPath = getenv("FIREBASE_CREDENTIALS") ?: ($env["FIREBASE_CREDENTIALS"] ?? "");
+          $contents = $credentialsPath !== "" && is_readable($credentialsPath)
+              ? file_get_contents($credentialsPath)
+              : false;
+          $credentials = is_string($contents) ? json_decode($contents, true) : null;
+          $privateKey = is_array($credentials) && is_string($credentials["private_key"] ?? null)
+              ? @openssl_pkey_get_private($credentials["private_key"])
+              : false;
+          echo "firebase_project_configured=" . ($projectId === "aplikasi-absensi-366eb" ? "yes" : "no") . PHP_EOL;
+          echo "firebase_credentials_readable=" . (is_string($contents) ? "yes" : "no") . PHP_EOL;
+          echo "firebase_credentials_json_valid=" . (is_array($credentials) ? "yes" : "no") . PHP_EOL;
+          echo "firebase_private_key_valid=" . ($privateKey !== false ? "yes" : "no") . PHP_EOL;
+          '
             fi
           else
             echo "local_health_http_status=not-checked-curl-unavailable"

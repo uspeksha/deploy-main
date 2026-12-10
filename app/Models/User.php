@@ -119,6 +119,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $startDate ? Carbon::parse($startDate)->startOfDay() : null;
     }
 
+    public function fcmDevices(): HasMany
+    {
+        return $this->hasMany(FcmDevice::class);
+    }
+
     public function annualLeaveEligibilityDate(): ?Carbon
     {
         return $this->annualLeaveStartDate()?->addYearNoOverflow();
