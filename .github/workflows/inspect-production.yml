@@ -57,6 +57,22 @@ jobs:
           docker system df
           echo "Sistem Absensi release image tags:"
           docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep '^deploy-main:' || true
+          echo "Sistem Absensi image usage:"
+          while IFS= read -r image_id; do
+            [ -n "$image_id" ] || continue
+            image_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$image_id" | sed '/^$/d' | sort | tr '\n' ',')"
+            image_size="$(docker image inspect --format='{{.Size}}' "$image_id")"
+            image_created="$(docker image inspect --format='{{.Created}}' "$image_id")"
+            image_containers=()
+            while IFS= read -r container_id; do
+              [ -n "$container_id" ] || continue
+              if [ "$(docker inspect --format='{{.Image}}' "$container_id")" = "$image_id" ]; then
+                image_containers+=("$(docker inspect --format='{{.Name}}' "$container_id" | sed 's#^/##')")
+              fi
+            done < <(docker ps -aq)
+            printf 'image_id=%s size_bytes=%s created=%s tags=%s containers=%s\n' \
+              "$image_id" "$image_size" "$image_created" "${image_tags%,}" "${image_containers[*]:-none}"
+          done < <(docker image ls --no-trunc --format '{{.ID}} {{.Repository}}' | awk '$2 == "deploy-main" {print $1}' | sort -u)
           echo "Containers labeled as the followme-app Compose project:"
           app_ids="$(docker ps -a \
             --filter label=com.docker.compose.project=followme-app \
