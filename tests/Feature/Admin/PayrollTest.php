@@ -529,7 +529,7 @@ it('allows HRD to permanently delete payrolls regardless of payment status', fun
         ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(6);
 });
 
-it('lets HRD send a simple payroll slip notice after approval before the slip becomes available', function () {
+it('lets HRD send a simple payroll slip notice after approval and makes that slip available', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create(['role' => 'karyawan']);
     $period = PayrollPeriod::query()->create([
@@ -563,6 +563,7 @@ it('lets HRD send a simple payroll slip notice after approval before the slip be
         ->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('Kirim Slip Gaji')
+        ->assertSee('Opsi pembayaran')
         ->assertDontSee('Kirim Slip ke Aplikasi Karyawan');
 
     $this->post(route('admin.payroll.send-slips', $period))
@@ -573,7 +574,7 @@ it('lets HRD send a simple payroll slip notice after approval before the slip be
     expect($notification->user_id)->toBe($employee->id)
         ->and($notification->target_id)->toBe($item->id)
         ->and($notification->target_page)->toBe('/payroll')
-        ->and($notification->message)->toContain('setelah pembayaran dikonfirmasi');
+        ->and($notification->message)->toContain('sudah tersedia di aplikasi');
 
     $this->actingAs($employee)
         ->getJson('/api/v1/notifications')
@@ -584,12 +585,9 @@ it('lets HRD send a simple payroll slip notice after approval before the slip be
 
     $this->getJson('/api/v1/payroll/slips')
         ->assertOk()
-        ->assertJsonCount(0, 'data');
-
-    $period->update(['status' => PayrollPeriod::STATUS_PAID]);
-    $this->getJson('/api/v1/payroll/slips')
-        ->assertOk()
-        ->assertJsonPath('data.0.id', $item->id);
+        ->assertJsonPath('data.0.id', $item->id)
+        ->assertJsonPath('data.0.status', PayrollPeriod::STATUS_APPROVED)
+        ->assertJsonPath('data.0.paid_at', null);
 });
 
 it('allows direct Excel export and preserves manual payroll transitions', function () {

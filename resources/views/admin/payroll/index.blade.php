@@ -225,7 +225,7 @@
                                             <i class="fas fa-lock"></i> Excel tidak tersedia
                                         </button>
                                     @endif
-                                    @if (in_array($selectedPeriod->status, ['approved', 'exported'], true))
+                                    @if ($selectedPeriod->status === 'exported')
                                         <form method="POST" action="{{ route('admin.payroll.paid', $selectedPeriod) }}" class="flex flex-wrap gap-2" onsubmit="return confirm('Konfirmasi pembayaran manual untuk seluruh periode ini?')">
                                             @csrf
                                             <input name="payment_reference" required minlength="3" maxlength="100" placeholder="Nomor bukti pembayaran" aria-label="Nomor bukti pembayaran" class="{{ $fieldClasses }} min-w-56">
@@ -241,6 +241,18 @@
                                                 <i class="fas fa-paper-plane"></i> Kirim Slip Gaji
                                             </button>
                                         </form>
+                                        <details class="w-full sm:w-auto">
+                                            <summary class="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white">
+                                                Opsi pembayaran
+                                            </summary>
+                                            <form method="POST" action="{{ route('admin.payroll.paid', $selectedPeriod) }}" class="mt-3 flex flex-wrap gap-2" onsubmit="return confirm('Konfirmasi pembayaran manual untuk seluruh periode ini?')">
+                                                @csrf
+                                                <input name="payment_reference" required minlength="3" maxlength="100" placeholder="Nomor bukti pembayaran" aria-label="Nomor bukti pembayaran" class="{{ $fieldClasses }} min-w-56">
+                                                <button class="{{ $secondaryButtonClasses }}">
+                                                    <i class="fas fa-check"></i> Konfirmasi Pembayaran
+                                                </button>
+                                            </form>
+                                        </details>
                                     @endif
                                 </div>
                                 @if (in_array($selectedPeriod->status, ['draft', 'exported', 'pending_approval', 'approved'], true))

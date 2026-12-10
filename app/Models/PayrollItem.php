@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 /**
  * @property int $id
  * @property int $user_id
+ * @property-read Carbon|null $signed_at
  * @property string|null $employee_id
  * @property string $employee_name
  * @property string|null $department
@@ -21,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property array<string, mixed> $attendance_snapshot
  * @property-read int|string $daily_rate_summary
  * @property-read User|null $employee
+ * @property-read PayrollPeriod $period
  * @property-read Collection<int, PayrollLatenessDetail> $latenessDetails
  */
 class PayrollItem extends Model

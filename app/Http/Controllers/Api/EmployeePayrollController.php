@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,12 +19,32 @@ use Throwable;
 
 class EmployeePayrollController extends Controller
 {
+    /**
+     * @return Builder<PayrollItem>
+     */
+    private function availableSlipsQuery(int $employeeId): Builder
+    {
+        return PayrollItem::query()
+            ->where('user_id', $employeeId)
+            ->where(function (Builder $query) use ($employeeId): void {
+                $query->whereHas('period', fn ($periodQuery) => $periodQuery->where('status', PayrollPeriod::STATUS_PAID))
+                    ->orWhere(function (Builder $query) use ($employeeId): void {
+                        $query->whereHas('period', fn ($periodQuery) => $periodQuery->where('status', PayrollPeriod::STATUS_APPROVED))
+                            ->whereExists(function ($notificationQuery) use ($employeeId): void {
+                                $notificationQuery->selectRaw('1')
+                                    ->from('notifications')
+                                    ->whereColumn('notifications.target_id', 'payroll_items.id')
+                                    ->where('notifications.user_id', $employeeId)
+                                    ->where('notifications.type', 'payroll_slip');
+                            });
+                    });
+            });
+    }
+
     public function index(Request $request): JsonResponse
     {
-        $items = PayrollItem::query()
-            ->where('user_id', $request->user()->id)
-            ->whereHas('period', fn ($query) => $query->where('status', PayrollPeriod::STATUS_PAID))
-            ->with('period:id,year,month,period_number,start_date,end_date,status,paid_at,payment_reference')
+        $items = $this->availableSlipsQuery((int) $request->user()->id)
+            ->with('period:id,year,month,period_number,start_date,end_date,status,approved_at,paid_at,payment_reference')
             ->orderByDesc('payroll_period_id')
             ->paginate(12);
 
@@ -42,6 +63,8 @@ class EmployeePayrollController extends Controller
                 'late_deduction' => $item->late_deduction,
                 'other_deductions' => $item->other_deductions,
                 'net_pay' => $item->net_pay,
+                'status' => $item->period->status,
+                'approved_at' => $item->period->approved_at?->toIso8601String(),
                 'paid_at' => $item->period->paid_at?->toIso8601String(),
                 'payment_reference' => $item->period->payment_reference,
                 'signed_at' => $item->signed_at?->toIso8601String(),
@@ -69,8 +92,7 @@ class EmployeePayrollController extends Controller
             $item = DB::transaction(function () use ($request, $itemId, $signature, &$signaturePath, &$wasAlreadySigned): PayrollItem {
                 $item = PayrollItem::query()
                     ->whereKey($itemId)
-                    ->where('user_id', $request->user()->id)
-                    ->whereHas('period', fn ($query) => $query->where('status', PayrollPeriod::STATUS_PAID))
+                    ->whereIn('id', $this->availableSlipsQuery((int) $request->user()->id)->select('id'))
                     ->lockForUpdate()
                     ->firstOrFail();
 
@@ -114,10 +136,8 @@ class EmployeePayrollController extends Controller
 
     public function download(Request $request, int $itemId): Response
     {
-        $item = PayrollItem::query()
+        $item = $this->availableSlipsQuery((int) $request->user()->id)
             ->whereKey($itemId)
-            ->where('user_id', $request->user()->id)
-            ->whereHas('period', fn ($query) => $query->where('status', PayrollPeriod::STATUS_PAID))
             ->with(['period.approver', 'period.payer', 'latenessDetails'])
             ->firstOrFail();
         abort_unless($item->signed_at !== null && $item->signature_path !== null, 403, 'Tanda tangani slip gaji sebelum mengunduhnya.');

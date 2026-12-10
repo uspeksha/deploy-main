@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Notification;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
 use App\Models\User;
@@ -42,25 +43,38 @@ function createEmployeePayrollPeriod(string $status, int $month): PayrollPeriod
     ]);
 }
 
-it('returns only the authenticated employees paid payroll slips', function () {
+it('returns paid slips and only approved slips explicitly sent to the authenticated employee', function () {
     $employee = User::factory()->create();
     $anotherEmployee = User::factory()->create();
     $paid = createEmployeePayrollPeriod(PayrollPeriod::STATUS_PAID, 1);
     $approved = createEmployeePayrollPeriod(PayrollPeriod::STATUS_APPROVED, 2);
+    $unsentPeriod = createEmployeePayrollPeriod(PayrollPeriod::STATUS_APPROVED, 3);
 
     $ownSlip = createEmployeePayrollItem($paid, $employee, 'SLIP-OWN');
     createEmployeePayrollItem($paid, $anotherEmployee, 'SLIP-OTHER');
-    createEmployeePayrollItem($approved, $employee, 'SLIP-UNPAID');
+    createEmployeePayrollItem($unsentPeriod, $employee, 'SLIP-UNSENT');
+    $sentSlip = createEmployeePayrollItem($approved, $employee, 'SLIP-SENT');
+    Notification::query()->create([
+        'user_id' => $employee->id,
+        'title' => 'Slip gaji tersedia',
+        'message' => 'Slip gaji sudah tersedia di aplikasi.',
+        'type' => 'payroll_slip',
+        'target_id' => $sentSlip->id,
+    ]);
 
     Sanctum::actingAs($employee);
 
     $this->getJson('/api/v1/payroll/slips')
         ->assertOk()
-        ->assertJsonPath('data.0.id', $ownSlip->id)
-        ->assertJsonPath('data.0.slip_number', 'SLIP-OWN')
-        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.id', $sentSlip->id)
+        ->assertJsonPath('data.0.slip_number', 'SLIP-SENT')
+        ->assertJsonPath('data.0.status', PayrollPeriod::STATUS_APPROVED)
+        ->assertJsonPath('data.0.paid_at', null)
+        ->assertJsonPath('meta.total', 2)
+        ->assertJsonPath('data.1.id', $ownSlip->id)
+        ->assertJsonPath('data.1.slip_number', 'SLIP-OWN')
         ->assertJsonMissing(['slip_number' => 'SLIP-OTHER'])
-        ->assertJsonMissing(['slip_number' => 'SLIP-UNPAID']);
+        ->assertJsonMissing(['slip_number' => 'SLIP-UNSENT']);
 });
 
 it('does not allow employees to download another employee or unpaid payroll slips', function () {
@@ -82,8 +96,15 @@ it('requires a stored employee signature before downloading and shows signature 
 
     $employee = User::factory()->create();
     $hrd = User::factory()->create(['role' => 'hrd']);
-    $period = createEmployeePayrollPeriod(PayrollPeriod::STATUS_PAID, 3);
+    $period = createEmployeePayrollPeriod(PayrollPeriod::STATUS_APPROVED, 3);
     $item = createEmployeePayrollItem($period, $employee, 'SLIP-SIGNATURE');
+    Notification::query()->create([
+        'user_id' => $employee->id,
+        'title' => 'Slip gaji tersedia',
+        'message' => 'Slip gaji sudah tersedia di aplikasi.',
+        'type' => 'payroll_slip',
+        'target_id' => $item->id,
+    ]);
 
     Sanctum::actingAs($employee);
 
@@ -106,7 +127,9 @@ it('requires a stored employee signature before downloading and shows signature 
 
     $this->getJson('/api/v1/payroll/slips')
         ->assertOk()
-        ->assertJsonPath('data.0.signed_at', $item->signed_at->toIso8601String());
+        ->assertJsonPath('data.0.signed_at', $item->signed_at->toIso8601String())
+        ->assertJsonPath('data.0.status', PayrollPeriod::STATUS_APPROVED)
+        ->assertJsonPath('data.0.paid_at', null);
 
     $this->actingAs($hrd)
         ->get(route('admin.payroll.index', ['period_id' => $period->id]))

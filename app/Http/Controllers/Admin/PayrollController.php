@@ -290,8 +290,8 @@ class PayrollController extends Controller
             $items->each(function (PayrollItem $item) use ($lockedPeriod): void {
                 Notification::query()->create([
                     'user_id' => $item->user_id,
-                    'title' => 'Payroll disetujui',
-                    'message' => "Payroll periode {$lockedPeriod->label} sudah disetujui. Slip gaji tersedia di aplikasi setelah pembayaran dikonfirmasi.",
+                    'title' => 'Slip gaji tersedia',
+                    'message' => "Slip gaji periode {$lockedPeriod->label} sudah tersedia di aplikasi. Pembayaran belum dikonfirmasi.",
                     'type' => 'payroll_slip',
                     'target_page' => '/payroll',
                     'target_id' => $item->id,
