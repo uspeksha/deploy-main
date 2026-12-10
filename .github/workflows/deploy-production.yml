@@ -365,6 +365,64 @@ jobs:
               fi
             done
           done
+
+          app_image_id="$(docker inspect --format='{{.Image}}' "$app_ids")"
+          protected_rollback_ids=()
+          for rollback_ref in deploy-main:rollback-48468672890 deploy-main:rollback-48467616458; do
+            if ! docker image inspect "$rollback_ref" >/dev/null 2>&1; then
+              echo "A protected rollback image is missing; refusing targeted cleanup."
+              exit 1
+            fi
+            protected_rollback_ids+=("$(docker image inspect --format='{{.Id}}' "$rollback_ref")")
+          done
+
+          unused_image_ids=(
+            0e0fc5867cc5
+            17ef178c2a6e
+            1d98943591ad
+            2d4874f8a79f
+            48c6ba4253ef
+            b480d1efc760
+            fb86ffcaace4
+          )
+          all_container_ids="$(docker ps -aq)"
+          for image_ref in "${unused_image_ids[@]}"; do
+            if ! docker image inspect "$image_ref" >/dev/null 2>&1; then
+              continue
+            fi
+
+            image_id="$(docker image inspect --format='{{.Id}}' "$image_ref")"
+            if [ "$image_id" = "$app_image_id" ] || [[ " ${protected_rollback_ids[*]} " == *" $image_id "* ]]; then
+              echo "Refusing to remove the active app or a protected rollback image."
+              exit 1
+            fi
+
+            while IFS= read -r container_id; do
+              [ -n "$container_id" ] || continue
+              if [ "$(docker inspect --format='{{.Image}}' "$container_id")" = "$image_id" ]; then
+                container_name="$(docker inspect --format='{{.Name}}' "$container_id" | sed 's#^/##')"
+                echo "Refusing to remove an image referenced by container $container_name."
+                exit 1
+              fi
+            done <<< "$all_container_ids"
+
+            mapfile -t image_tags < <(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$image_id" | sed '/^$/d' | sort)
+            if [ "${#image_tags[@]}" -eq 0 ]; then
+              echo "Refusing to remove an image without an explicit release tag."
+              exit 1
+            fi
+            for image_tag in "${image_tags[@]}"; do
+              if [[ "$image_tag" != deploy-main:release-* && "$image_tag" != deploy-main:rollback-* ]]; then
+                echo "Refusing to remove an image with an unexpected tag."
+                exit 1
+              fi
+            done
+
+            echo "Removing only inspected, unreferenced Sistem Absensi image tags:"
+            printf '  %s\n' "${image_tags[@]}"
+            docker image rm "${image_tags[@]}"
+          done
+
           df -h /var/lib/docker
           available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
           if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
