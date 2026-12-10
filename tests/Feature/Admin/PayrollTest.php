@@ -117,8 +117,7 @@ it('restricts payroll to HRD and generates an immutable snapshot from approved f
         ->assertOk()
         ->assertSee('min-w-0 flex-1 lg:ml-[19rem]', false)
         ->assertSee('Gaji Karyawan Mingguan')
-        ->assertSee('Alur singkat')
-        ->assertSee('Hasil hitung yang sudah dibuat tersimpan')
+        ->assertDontSee('Alur singkat')
         ->assertSee('Rincian Payroll')
         ->assertSee(route('admin.payroll.index', ['period_id' => $period->id]).'#rincian-payroll')
         ->assertSee('Unduh Excel')
@@ -574,8 +573,8 @@ it('allows direct Excel export and preserves manual payroll transitions', functi
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('Unduh Excel')
-        ->assertSee('Konfirmasi Sudah Dibayar')
-        ->assertSee('setiap karyawan menerima notifikasi di aplikasi')
+        ->assertSee('Kirim Slip')
+        ->assertSee('Slip dikirim ke aplikasi karyawan')
         ->assertDontSee('Setujui Payroll');
 
     $this->post(route('admin.payroll.paid', $period), ['payment_reference' => 'BUKTI-2026-001'])

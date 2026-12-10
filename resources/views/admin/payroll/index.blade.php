@@ -9,7 +9,7 @@
                     <div>
                         <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Gaji Karyawan Mingguan</h2>
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                            Hitung gaji dari absensi yang disetujui. Setelah pembayaran dikonfirmasi, karyawan mendapat notifikasi dan slip di aplikasi.
+                            Kelola perhitungan gaji, pembayaran, dan slip karyawan.
                         </p>
                     </div>
                 </div>
@@ -68,26 +68,11 @@
                 </div>
             @endif
 
-            <section class="{{ $panelClasses }} border-l-4 border-emerald-500">
-                <h3 class="font-bold text-gray-900 dark:text-white">Alur singkat</h3>
-                <ol class="mt-2 list-inside list-decimal space-y-1 text-sm text-gray-600 dark:text-gray-300">
-                    <li>Pilih bulan dan rentang tanggal, lalu hitung gaji.</li>
-                    <li>Periksa rincian dan unduh Excel bila diperlukan.</li>
-                    <li>Setelah pembayaran benar-benar dilakukan, isi nomor bukti lalu konfirmasi. Slip akan muncul di aplikasi karyawan.</li>
-                </ol>
-                <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Hasil hitung yang sudah dibuat tersimpan. Perubahan absensi berikutnya tidak mengubah hasilnya.</p>
-            </section>
-
             <section class="{{ $panelClasses }}">
-                <div class="mb-5 flex items-start gap-3">
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-                        <i class="fas fa-calculator"></i>
-                    </span>
+                <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h3 class="text-lg font-bold text-gray-900 dark:text-white">{{ $canRecreatePeriod ? 'Hitung Ulang Gaji' : 'Hitung Gaji' }}</h3>
-                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                            {{ $canRecreatePeriod ? 'Periode yang dibatalkan dipilih otomatis. Hasil lama tetap tersimpan; hitung ulang membuat catatan periode baru.' : 'Pilih bulan dan rentang tanggal. Sistem menghitung dari absensi karyawan mingguan yang sudah disetujui.' }}
-                        </p>
+                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Pilih bulan dan rentang tanggal.</p>
                     </div>
                 </div>
                 @if ($canRecreatePeriod)
@@ -242,13 +227,13 @@
                                     @endif
                                     @if (in_array($selectedPeriod->status, ['approved', 'exported'], true))
                                         <p class="w-full text-sm text-gray-600 dark:text-gray-300">
-                                            Setelah dikonfirmasi, setiap karyawan menerima notifikasi di aplikasi dan dapat membuka slip pada menu Slip Gaji.
+                                            Slip dikirim ke aplikasi karyawan setelah pembayaran dikonfirmasi.
                                         </p>
                                         <form method="POST" action="{{ route('admin.payroll.paid', $selectedPeriod) }}" class="flex flex-wrap gap-2" onsubmit="return confirm('Konfirmasi pembayaran manual untuk seluruh periode ini?')">
                                             @csrf
                                             <input name="payment_reference" required minlength="3" maxlength="100" placeholder="Nomor bukti pembayaran" aria-label="Nomor bukti pembayaran" class="{{ $fieldClasses }} min-w-56">
                                             <button class="{{ $primaryButtonClasses }}">
-                                                <i class="fas fa-money-check-alt"></i> Konfirmasi Sudah Dibayar
+                                                <i class="fas fa-paper-plane"></i> Konfirmasi & Kirim Slip
                                             </button>
                                         </form>
                                     @endif
