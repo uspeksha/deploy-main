@@ -258,6 +258,15 @@
                                 oleh {{ $selectedPeriod->payer?->name ?? 'pengguna yang sudah dihapus' }}.
                                 Referensi: {{ $selectedPeriod->payment_reference }}
                             </p>
+                            <form method="POST" action="{{ route('admin.payroll.send-slips', $selectedPeriod) }}" class="mt-4" onsubmit="return confirm('Kirim notifikasi slip gaji ke semua karyawan pada periode ini?')">
+                                @csrf
+                                <button class="{{ $primaryButtonClasses }}">
+                                    <i class="fas fa-paper-plane"></i> Kirim Slip ke Aplikasi Karyawan
+                                </button>
+                                <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                                    Karyawan akan menerima notifikasi dan bisa membuka slip dari menu Layanan HR &gt; Slip Gaji.
+                                </p>
+                            </form>
                             <div class="mt-5 rounded-xl border border-gray-200 bg-gray-50/70 p-5 dark:border-gray-700 dark:bg-gray-900/40">
                                 <h4 class="font-semibold text-gray-900 dark:text-white">Rekonsiliasi manual koreksi pascapembayaran</h4>
                                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Payroll yang dibayar tidak diubah dan tidak diproses ulang otomatis. Catat selisih dan penyelesaian manual di sini untuk audit.</p>

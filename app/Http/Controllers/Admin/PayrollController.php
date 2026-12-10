@@ -276,6 +276,43 @@ class PayrollController extends Controller
         }, 'payroll.manually_marked_paid');
     }
 
+    public function sendSlips(PayrollPeriod $period): RedirectResponse
+    {
+        $this->ensureHrd();
+
+        return DB::transaction(function () use ($period) {
+            $lockedPeriod = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
+            abort_unless(
+                $lockedPeriod->status === PayrollPeriod::STATUS_PAID,
+                409,
+                'Slip hanya dapat dikirim setelah payroll berstatus Dibayarkan.',
+            );
+
+            $items = $lockedPeriod->items()->select(['id', 'user_id'])->get();
+            abort_if($items->isEmpty(), 409, 'Payroll ini belum memiliki slip karyawan untuk dikirim.');
+
+            $items->each(function (PayrollItem $item) use ($lockedPeriod): void {
+                Notification::query()->create([
+                    'user_id' => $item->user_id,
+                    'title' => 'Slip gaji tersedia',
+                    'message' => "Slip gaji periode {$lockedPeriod->label} tersedia di aplikasi. Buka menu Layanan HR > Slip Gaji.",
+                    'type' => 'payroll_slip',
+                    'target_page' => '/payroll',
+                    'target_id' => $item->id,
+                    'is_read' => false,
+                ]);
+            });
+
+            ActivityLog::log('payroll.slips_sent', "Payroll period ID: {$lockedPeriod->id}", [
+                'items_count' => $items->count(),
+            ]);
+
+            return redirect()
+                ->route('admin.payroll.index', ['period_id' => $lockedPeriod->id])
+                ->with('success', "Notifikasi slip dikirim ke {$items->count()} akun karyawan.");
+        });
+    }
+
     public function cancel(Request $request, PayrollPeriod $period): RedirectResponse
     {
         $this->ensureHrd();

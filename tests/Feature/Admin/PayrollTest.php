@@ -376,6 +376,7 @@ it('denies the non-HRD admin role across all protected payroll actions', functio
         fn () => $this->post(route('admin.payroll.submit', $period)),
         fn () => $this->post(route('admin.payroll.approve', $period)),
         fn () => $this->post(route('admin.payroll.paid', $period), ['payment_reference' => 'SYNTHETIC']),
+        fn () => $this->post(route('admin.payroll.send-slips', $period)),
         fn () => $this->post(route('admin.payroll.cancel', $period), ['reason' => 'Synthetic']),
         fn () => $this->delete(route('admin.payroll.destroy', $period)),
         fn () => $this->post(route('admin.payroll.corrections.store', $period), [
@@ -526,6 +527,60 @@ it('allows HRD to permanently delete payrolls regardless of payment status', fun
         ->and(PayrollPeriod::query()->find($cancelledPeriod->id))->toBeNull()
         ->and(PayrollCorrection::query()->find($correction->id))->toBeNull()
         ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(6);
+});
+
+it('lets HRD send a clear payroll slip notification to each employee after payment', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create(['role' => 'karyawan']);
+    $period = PayrollPeriod::query()->create([
+        'year' => 2026,
+        'month' => 10,
+        'period_number' => 1,
+        'start_date' => '2026-10-01',
+        'end_date' => '2026-10-15',
+        'status' => PayrollPeriod::STATUS_PAID,
+        'generated_by' => $hrd->id,
+    ]);
+    $item = PayrollItem::query()->create([
+        'payroll_period_id' => $period->id,
+        'user_id' => $employee->id,
+        'employee_id' => $employee->id_karyawan,
+        'employee_name' => $employee->name,
+        'employment_type' => 'freelance',
+        'work_days' => 1,
+        'daily_rate' => 120000,
+        'gross_pay' => 120000,
+        'late_occurrences' => 0,
+        'total_late_minutes' => 0,
+        'late_deduction' => 0,
+        'other_deductions' => 0,
+        'net_pay' => 120000,
+        'attendance_snapshot' => [],
+        'slip_number' => "SLIP-{$employee->id}",
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertOk()
+        ->assertSee('Kirim Slip ke Aplikasi Karyawan')
+        ->assertSee('Layanan HR');
+
+    $this->post(route('admin.payroll.send-slips', $period))
+        ->assertRedirect(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertSessionHas('success', 'Notifikasi slip dikirim ke 1 akun karyawan.');
+
+    $notification = Notification::query()->where('type', 'payroll_slip')->sole();
+    expect($notification->user_id)->toBe($employee->id)
+        ->and($notification->target_id)->toBe($item->id)
+        ->and($notification->target_page)->toBe('/payroll')
+        ->and($notification->message)->toContain('Layanan HR > Slip Gaji');
+
+    $this->actingAs($employee)
+        ->getJson('/api/v1/notifications')
+        ->assertOk()
+        ->assertJsonPath('data.0.type', 'payroll_slip')
+        ->assertJsonPath('data.0.target_id', $item->id)
+        ->assertJsonPath('data.0.target_page', '/payroll');
 });
 
 it('allows direct Excel export and preserves manual payroll transitions', function () {
