@@ -282,10 +282,10 @@ jobs:
           if docker image inspect "$rollback_ref" >/dev/null 2>&1; then
             rollback_image_id="$(docker image inspect --format='{{.Id}}' "$rollback_ref")"
             if [ "$rollback_image_id" = "$app_image_id" ]; then
-              echo "Refusing to remove the rollback image currently used by the app."
-              exit 1
+              echo "Skipping the rollback reference because it is currently used by the app."
+            else
+              docker rmi "$rollback_ref"
             fi
-            docker rmi "$rollback_ref"
           fi
 
           image_groups=(
