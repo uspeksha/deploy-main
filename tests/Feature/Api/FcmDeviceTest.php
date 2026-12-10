@@ -37,7 +37,7 @@ it('registers a device token without exposing it in the response', function () {
     expect($device->user_id)->toBe($user->id)
         ->and($device->token)->toBe('private-device-token')
         ->and($device->platform)->toBe('android')
-        ->and($device->last_used_at)->not->toBeNull();
+        ->and($device->last_seen_at)->not->toBeNull();
 });
 
 it('updates an existing token registration instead of creating duplicates', function () {

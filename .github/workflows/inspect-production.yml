@@ -195,6 +195,7 @@ jobs:
           $columns = $schema->getColumnListing("fcm_devices");
           sort($columns);
           echo "fcm_devices_columns=" . implode(",", $columns) . PHP_EOL;
+          echo "fcm_devices_token_hash_unique=" . ($schema->hasIndex("fcm_devices", ["token_hash"], "unique") ? "yes" : "no") . PHP_EOL;
           }
           $migrations = Illuminate\Support\Facades\DB::table("migrations")
           ->where("migration", "like", "%fcm_devices%")

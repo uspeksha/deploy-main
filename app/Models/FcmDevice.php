@@ -12,7 +12,7 @@ class FcmDevice extends Model
         'token',
         'token_hash',
         'platform',
-        'last_used_at',
+        'last_seen_at',
     ];
 
     protected $hidden = [
@@ -23,7 +23,7 @@ class FcmDevice extends Model
     protected function casts(): array
     {
         return [
-            'last_used_at' => 'datetime',
+            'last_seen_at' => 'datetime',
         ];
     }
 

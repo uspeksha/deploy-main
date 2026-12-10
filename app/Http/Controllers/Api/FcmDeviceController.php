@@ -22,7 +22,7 @@ class FcmDeviceController extends Controller
                 'user_id' => $request->user()->id,
                 'token' => $validated['token'],
                 'platform' => $validated['platform'],
-                'last_used_at' => now(),
+                'last_seen_at' => now(),
             ],
         );
 
