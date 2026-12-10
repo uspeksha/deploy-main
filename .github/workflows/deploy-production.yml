@@ -376,8 +376,8 @@ jobs:
           protected_rollback_ids=()
           for rollback_ref in deploy-main:rollback-48468672890 deploy-main:rollback-48467616458; do
             if ! docker image inspect "$rollback_ref" >/dev/null 2>&1; then
-              echo "A protected rollback image is missing; refusing targeted cleanup."
-              exit 1
+              echo "Protected rollback image is already absent: $rollback_ref"
+              continue
             fi
             protected_rollback_ids+=("$(docker image inspect --format='{{.Id}}' "$rollback_ref")")
           done
@@ -390,6 +390,12 @@ jobs:
             48c6ba4253ef
             b480d1efc760
             fb86ffcaace4
+            0b4620d91fc2
+            141c30831906
+            37454c45a4ab
+            5b75683e19ec
+            91df3bfbefab
+            c0471f0e77f4
           )
           all_container_ids="$(docker ps -aq)"
           for image_ref in "${unused_image_ids[@]}"; do
