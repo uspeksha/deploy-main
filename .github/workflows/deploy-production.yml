@@ -256,6 +256,38 @@ jobs:
             'bash -se' <<'REMOTE'
           set -Eeuo pipefail
 
+          release_ref="deploy-main:release-3dd7e8ae1d457f1238784aa23bfd727ad6b556e3"
+          rollback_ref="deploy-main:rollback-48454872122"
+
+          app_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Refusing targeted release cleanup because the verified app target is not unique."
+            exit 1
+          fi
+          app_image_id="$(docker inspect --format='{{.Image}}' "$app_ids")"
+
+          if docker image inspect "$release_ref" >/dev/null 2>&1; then
+            release_image_id="$(docker image inspect --format='{{.Id}}' "$release_ref")"
+            if [ "$release_image_id" = "$app_image_id" ]; then
+              echo "Refusing to remove the image currently used by the app."
+              exit 1
+            fi
+            docker rmi "$release_ref"
+          fi
+
+          if docker image inspect "$rollback_ref" >/dev/null 2>&1; then
+            rollback_image_id="$(docker image inspect --format='{{.Id}}' "$rollback_ref")"
+            if [ "$rollback_image_id" = "$app_image_id" ]; then
+              echo "Refusing to remove the rollback image currently used by the app."
+              exit 1
+            fi
+            docker rmi "$rollback_ref"
+          fi
+
           image_groups=(
             "deploy-main:release-ce4db34d9ed110035eda53bd613772c04aeb447d|deploy-main:rollback-47981553560"
             "deploy-main:release-148ba70c2310fc9c578dedeae9a5f109693ba039|deploy-main:rollback-47281862408"
