@@ -183,6 +183,26 @@ jobs:
           echo "firebase_credentials_json_valid=" . (is_array($credentials) ? "yes" : "no") . PHP_EOL;
           echo "firebase_private_key_valid=" . ($privateKey !== false ? "yes" : "no") . PHP_EOL;
           '
+          echo "fcm_device_table_state:"
+          docker exec "$app_id" php -r '
+          require "/var/www/html/vendor/autoload.php";
+          $app = require "/var/www/html/bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $schema = Illuminate\Support\Facades\Schema::getFacadeRoot();
+          $exists = $schema->hasTable("fcm_devices");
+          echo "fcm_devices_exists=" . ($exists ? "yes" : "no") . PHP_EOL;
+          if ($exists) {
+          $columns = $schema->getColumnListing("fcm_devices");
+          sort($columns);
+          echo "fcm_devices_columns=" . implode(",", $columns) . PHP_EOL;
+          }
+          $migrations = Illuminate\Support\Facades\DB::table("migrations")
+          ->where("migration", "like", "%fcm_devices%")
+          ->orderBy("migration")
+          ->pluck("migration")
+          ->implode(",");
+          echo "fcm_device_migrations=" . ($migrations !== "" ? $migrations : "none") . PHP_EOL;
+          '
             fi
           else
             echo "local_health_http_status=not-checked-curl-unavailable"
