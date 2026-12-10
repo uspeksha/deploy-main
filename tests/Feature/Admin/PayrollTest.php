@@ -116,6 +116,9 @@ it('restricts payroll to HRD and generates an immutable snapshot from approved f
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('min-w-0 flex-1 lg:ml-[19rem]', false)
+        ->assertSee('Gaji Karyawan Mingguan')
+        ->assertSee('Alur singkat')
+        ->assertSee('Hasil hitung yang sudah dibuat tersimpan')
         ->assertSee('Rincian Payroll')
         ->assertSee(route('admin.payroll.index', ['period_id' => $period->id]).'#rincian-payroll')
         ->assertSee('Unduh Excel')
@@ -571,7 +574,8 @@ it('allows direct Excel export and preserves manual payroll transitions', functi
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('Unduh Excel')
-        ->assertSee('Konfirmasi Dibayar')
+        ->assertSee('Konfirmasi Sudah Dibayar')
+        ->assertSee('setiap karyawan menerima notifikasi di aplikasi')
         ->assertDontSee('Setujui Payroll');
 
     $this->post(route('admin.payroll.paid', $period), ['payment_reference' => 'BUKTI-2026-001'])
@@ -665,9 +669,9 @@ it('creates a new payroll draft from a cancelled period without asking for a sep
         ->assertRedirect();
     $this->get(route('admin.payroll.index', ['period_id' => $original->id]))
         ->assertOk()
-        ->assertSee('Buat Ulang Periode Payroll')
-        ->assertSee('Payroll lama tetap berstatus Dibatalkan untuk riwayat.')
-        ->assertSee('Buat Payroll Baru')
+        ->assertSee('Hitung Ulang Gaji')
+        ->assertSee('Perhitungan lama tetap berstatus Dibatalkan untuk riwayat.')
+        ->assertSee('Hitung Gaji Ulang')
         ->assertSee('Alasan pembatalan lama: Kesalahan input periode')
         ->assertSee('value="2026" selected', false)
         ->assertSee('value="10" selected', false)
@@ -1116,7 +1120,7 @@ it('exports payroll using the latest employee daily rate without changing the sa
 
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
-        ->assertSee('Siap Dibayar')
+        ->assertSee('Disetujui, menunggu pembayaran')
         ->assertDontSee('Ajukan Persetujuan');
 
     $temporaryFile = tempnam(sys_get_temp_dir(), 'payroll-export-test');
