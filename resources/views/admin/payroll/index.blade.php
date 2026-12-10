@@ -275,45 +275,6 @@
                                 oleh {{ $selectedPeriod->payer?->name ?? 'pengguna yang sudah dihapus' }}.
                                 Referensi: {{ $selectedPeriod->payment_reference }}
                             </p>
-                            <div class="mt-5 rounded-xl border border-gray-200 bg-gray-50/70 p-5 dark:border-gray-700 dark:bg-gray-900/40">
-                                <h4 class="font-semibold text-gray-900 dark:text-white">Rekonsiliasi manual koreksi pascapembayaran</h4>
-                                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Payroll yang dibayar tidak diubah dan tidak diproses ulang otomatis. Catat selisih dan penyelesaian manual di sini untuk audit.</p>
-                                <form method="POST" action="{{ route('admin.payroll.corrections.store', $selectedPeriod) }}" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3" onsubmit="return confirm('Catat koreksi untuk rekonsiliasi manual? Nominal payroll tidak berubah.')">
-                                    @csrf
-                                    <input type="number" name="adjustment_amount" required min="-1000000000" max="1000000000" placeholder="Selisih Rp (+/-)" class="{{ $fieldClasses }}">
-                                    <input type="text" name="reason" required minlength="5" maxlength="1000" placeholder="Alasan koreksi" class="{{ $fieldClasses }} sm:col-span-2">
-                                    <button class="{{ $primaryButtonClasses }} sm:col-span-3 sm:justify-self-start"><i class="fas fa-plus"></i> Catat Koreksi</button>
-                                </form>
-                                @if ($selectedPeriod->corrections->isNotEmpty())
-                                    <div class="mt-4 overflow-x-auto">
-                                        <table class="min-w-full text-sm">
-                                            <thead><tr class="border-b text-left text-xs uppercase text-gray-500"><th class="py-2 pr-4">Selisih</th><th class="py-2 pr-4">Alasan / Pencatat</th><th class="py-2 pr-4">Status</th><th class="py-2">Penyelesaian</th></tr></thead>
-                                            <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                                                @foreach ($selectedPeriod->corrections as $correction)
-                                                    <tr>
-                                                        <td class="py-3 pr-4 font-semibold">{{ $money($correction->adjustment_amount) }}</td>
-                                                        <td class="py-3 pr-4">{{ $correction->reason }}<div class="text-xs text-gray-500">{{ $correction->recorder?->name ?? '-' }} · {{ $correction->created_at->format('d/m/Y H:i') }}</div></td>
-                                                        <td class="py-3 pr-4">{{ $correction->status === 'open' ? 'Perlu rekonsiliasi' : 'Direkonsiliasi' }}</td>
-                                                        <td class="py-3">
-                                                            @if ($correction->status === 'open')
-                                                                <form method="POST" action="{{ route('admin.payroll.corrections.reconcile', [$selectedPeriod, $correction]) }}" class="flex flex-wrap gap-2">
-                                                                    @csrf
-                                                                    <input name="settlement_reference" required minlength="3" maxlength="100" placeholder="Referensi penyelesaian" class="rounded-lg border-gray-300 text-xs dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-                                                                    <input name="settlement_note" maxlength="1000" placeholder="Catatan (opsional)" class="rounded-lg border-gray-300 text-xs dark:border-gray-600 dark:bg-gray-700 dark:text-white">
-                                                                    <button class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Tandai selesai</button>
-                                                                </form>
-                                                            @else
-                                                                {{ $correction->settled_at?->format('d/m/Y H:i') }} · {{ $correction->settler?->name ?? '-' }}
-                                                                <div class="text-xs text-gray-500">{{ $correction->settlement_reference }} {{ $correction->settlement_note }}</div>
-                                                            @endif
-                                                        </td>
-                                                    </tr>
-                                                @endforeach
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                @endif
-                            </div>
                         @elseif ($selectedPeriod->status === 'cancelled')
                             <div class="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-200">
                                 <p class="font-semibold">Riwayat payroll lama — tetap Dibatalkan</p>

@@ -52,10 +52,10 @@ class PayrollController extends Controller
 
         $selectedPeriod = $request->filled('period_id')
             ? PayrollPeriod::query()
-                ->with(['items.latenessDetails', 'approver', 'payer', 'canceller', 'previousRevision', 'corrections.recorder', 'corrections.settler'])
+                ->with(['items.latenessDetails', 'approver', 'payer', 'canceller', 'previousRevision'])
                 ->findOrFail($request->integer('period_id'))
             : PayrollPeriod::query()
-                ->with(['items.latenessDetails', 'approver', 'payer', 'canceller', 'previousRevision', 'corrections.recorder', 'corrections.settler'])
+                ->with(['items.latenessDetails', 'approver', 'payer', 'canceller', 'previousRevision'])
                 ->orderByDesc('year')
                 ->orderByDesc('month')
                 ->orderByDesc('period_number')

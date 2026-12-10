@@ -683,6 +683,13 @@ it('allows direct Excel export and preserves manual payroll transitions', functi
         ->and($period->fresh()->paid_at)->not->toBeNull()
         ->and($correction->fresh()->status)->toBe('reconciled')
         ->and($correction->fresh()->settlement_reference)->toBe('REKON-001');
+
+    $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertOk()
+        ->assertSee('BUKTI-2026-001')
+        ->assertDontSee('Rekonsiliasi manual koreksi pascapembayaran')
+        ->assertDontSee('Catat Koreksi')
+        ->assertDontSee('Tandai selesai');
 });
 
 it('rejects repeated approval and manual payment transitions', function () {
