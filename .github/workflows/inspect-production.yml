@@ -159,6 +159,15 @@ jobs:
               echo "local_update_manifest:"
               curl --silent --show-error --max-time 5 http://127.0.0.1:8081/update.json || true
               echo
+              login_status="$(curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}' http://127.0.0.1:8081/login || true)"
+              echo "local_login_http_status=${login_status:-unavailable}"
+              token_route_status="$(curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}' \
+                --request PUT \
+                --header 'Accept: application/json' \
+                --header 'Content-Type: application/json' \
+                --data '{"token":"","platform":"android"}' \
+                http://127.0.0.1:8081/api/v1/user/fcm-token || true)"
+              echo "unauthenticated_fcm_token_http_status=${token_route_status:-unavailable}"
               echo "app_container_mounts:"
               docker inspect --format='{{range .Mounts}}{{println .Source " -> " .Destination}}{{end}}' "$app_id"
               echo "firebase_push_configuration:"
