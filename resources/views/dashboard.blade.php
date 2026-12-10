@@ -87,7 +87,7 @@
                         <i class="fas fa-file-invoice-dollar"></i>
                     </span>
                     <span>
-                        <span class="block text-sm font-semibold text-slate-900 dark:text-white">Payroll Mingguan</span>
+                        <span class="block text-sm font-semibold text-slate-900 dark:text-white">Payroll Karyawan</span>
                         <span class="mt-1 block text-sm leading-5 text-slate-500 dark:text-slate-400">Kelola perhitungan gaji dan insentif.</span>
                     </span>
                 </a>

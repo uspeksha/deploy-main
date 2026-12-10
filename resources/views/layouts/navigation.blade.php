@@ -11,7 +11,7 @@
         <a href="{{ route('admin.payroll.index') }}"
            @class(['nav-item', 'active' => request()->routeIs('admin.payroll.*')])>
             <span class="nav-icon"><i class="fas fa-file-invoice-dollar"></i></span>
-            <span>Payroll Mingguan</span>
+            <span>Payroll Karyawan</span>
         </a>
 
         <a href="{{ route('admin.hr-requests.index') }}"

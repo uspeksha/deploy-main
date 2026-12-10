@@ -116,7 +116,7 @@ it('restricts payroll to HRD and generates an immutable snapshot from approved f
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('min-w-0 flex-1 lg:ml-[19rem]', false)
-        ->assertSee('Gaji Karyawan Mingguan')
+        ->assertSee('Payroll Karyawan')
         ->assertDontSee('Alur singkat')
         ->assertSee('Rincian Payroll')
         ->assertSee(route('admin.payroll.index', ['period_id' => $period->id]).'#rincian-payroll')
@@ -403,7 +403,7 @@ it('denies the non-HRD admin role across all protected payroll actions', functio
         ->and($item->fresh()->net_pay)->toBe(0);
 });
 
-it('allows HRD to permanently delete payrolls in any status and their related records', function () {
+it('allows HRD to permanently delete unpaid payrolls and protects paid payroll records', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $draftPeriod = PayrollPeriod::query()->create([
         'year' => 2026,
@@ -493,9 +493,10 @@ it('allows HRD to permanently delete payrolls in any status and their related re
         ->assertSee(route('admin.payroll.destroy', $draftPeriod))
         ->assertSee(route('admin.payroll.destroy', $exportedPeriod))
         ->assertSee(route('admin.payroll.destroy', $approvedPeriod))
-        ->assertSee(route('admin.payroll.destroy', $paidPeriod))
         ->assertSee(route('admin.payroll.destroy', $pendingPeriod))
-        ->assertSee(route('admin.payroll.destroy', $cancelledPeriod));
+        ->assertSee(route('admin.payroll.destroy', $cancelledPeriod))
+        ->assertDontSee(route('admin.payroll.destroy', $paidPeriod))
+        ->assertSee('Tidak bisa dihapus');
 
     $this->actingAs($hrd)
         ->delete(route('admin.payroll.destroy', $draftPeriod))
@@ -513,18 +514,19 @@ it('allows HRD to permanently delete payrolls in any status and their related re
     $this->delete(route('admin.payroll.destroy', $approvedPeriod))
         ->assertRedirect(route('admin.payroll.index'));
     $this->delete(route('admin.payroll.destroy', $paidPeriod))
-        ->assertRedirect(route('admin.payroll.index'));
+        ->assertRedirect(route('admin.payroll.index', ['period_id' => $paidPeriod->id]))
+        ->assertSessionHas('error');
     $this->delete(route('admin.payroll.destroy', $pendingPeriod))
         ->assertRedirect(route('admin.payroll.index'));
     $this->delete(route('admin.payroll.destroy', $cancelledPeriod))
         ->assertRedirect(route('admin.payroll.index'));
 
     expect(PayrollPeriod::query()->find($approvedPeriod->id))->toBeNull()
-        ->and(PayrollPeriod::query()->find($paidPeriod->id))->toBeNull()
+        ->and(PayrollPeriod::query()->find($paidPeriod->id))->not->toBeNull()
         ->and(PayrollPeriod::query()->find($pendingPeriod->id))->toBeNull()
         ->and(PayrollPeriod::query()->find($cancelledPeriod->id))->toBeNull()
-        ->and(PayrollCorrection::query()->find($correction->id))->toBeNull()
-        ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(6);
+        ->and(PayrollCorrection::query()->find($correction->id))->not->toBeNull()
+        ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(5);
 });
 
 it('allows direct Excel export and preserves manual payroll transitions', function () {

@@ -7,9 +7,9 @@
                         <i class="fas fa-file-invoice-dollar"></i>
                     </span>
                     <div>
-                        <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Gaji Karyawan Mingguan</h2>
+                        <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Payroll Karyawan</h2>
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                            Kelola perhitungan gaji, pembayaran, dan slip karyawan.
+                            Kelola perhitungan gaji mingguan, pembayaran, dan slip karyawan.
                         </p>
                     </div>
                 </div>
@@ -180,13 +180,19 @@
                                                 <a href="{{ route('admin.payroll.index', ['period_id' => $periodRow->id]) }}#rincian-payroll" class="{{ $primaryButtonClasses }} min-h-9 px-3 py-1.5">
                                                 <i class="fas fa-eye"></i> Lihat
                                                 </a>
-                                                <form method="POST" action="{{ route('admin.payroll.destroy', $periodRow) }}" onsubmit="return confirm('Hapus permanen payroll {{ $periodRow->label }} (status: {{ $statusLabels[$periodRow->status] ?? $periodRow->status }}) beserta snapshot, slip, dan catatan koreksinya? Tindakan ini tidak dapat dibatalkan.')">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-900/50">
-                                                        <i class="fas fa-trash-can"></i> Hapus
-                                                    </button>
-                                                </form>
+                                                @if ($periodRow->status === \App\Models\PayrollPeriod::STATUS_PAID)
+                                                    <span class="inline-flex min-h-9 items-center gap-2 rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300" title="Payroll yang sudah dibayar tidak dapat dihapus.">
+                                                        <i class="fas fa-lock"></i> Tidak bisa dihapus
+                                                    </span>
+                                                @else
+                                                    <form method="POST" action="{{ route('admin.payroll.destroy', $periodRow) }}" onsubmit="return confirm('Hapus permanen payroll {{ $periodRow->label }} (status: {{ $statusLabels[$periodRow->status] ?? $periodRow->status }}) beserta snapshot, slip, dan catatan koreksinya? Tindakan ini tidak dapat dibatalkan.')">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-900/50">
+                                                            <i class="fas fa-trash-can"></i> Hapus
+                                                        </button>
+                                                    </form>
+                                                @endif
                                             </div>
                                         </td>
                                     </tr>
