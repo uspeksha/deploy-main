@@ -529,7 +529,7 @@ it('allows HRD to permanently delete payrolls regardless of payment status', fun
         ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(6);
 });
 
-it('lets HRD send a clear payroll slip notification to each employee after payment', function () {
+it('lets HRD send a simple payroll slip notice after approval before the slip becomes available', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create(['role' => 'karyawan']);
     $period = PayrollPeriod::query()->create([
@@ -538,7 +538,7 @@ it('lets HRD send a clear payroll slip notification to each employee after payme
         'period_number' => 1,
         'start_date' => '2026-10-01',
         'end_date' => '2026-10-15',
-        'status' => PayrollPeriod::STATUS_PAID,
+        'status' => PayrollPeriod::STATUS_APPROVED,
         'generated_by' => $hrd->id,
     ]);
     $item = PayrollItem::query()->create([
@@ -562,8 +562,8 @@ it('lets HRD send a clear payroll slip notification to each employee after payme
     $this->actingAs($hrd)
         ->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
-        ->assertSee('Kirim Slip ke Aplikasi Karyawan')
-        ->assertSee('Layanan HR');
+        ->assertSee('Kirim Slip Gaji')
+        ->assertDontSee('Kirim Slip ke Aplikasi Karyawan');
 
     $this->post(route('admin.payroll.send-slips', $period))
         ->assertRedirect(route('admin.payroll.index', ['period_id' => $period->id]))
@@ -573,7 +573,7 @@ it('lets HRD send a clear payroll slip notification to each employee after payme
     expect($notification->user_id)->toBe($employee->id)
         ->and($notification->target_id)->toBe($item->id)
         ->and($notification->target_page)->toBe('/payroll')
-        ->and($notification->message)->toContain('Layanan HR > Slip Gaji');
+        ->and($notification->message)->toContain('setelah pembayaran dikonfirmasi');
 
     $this->actingAs($employee)
         ->getJson('/api/v1/notifications')
@@ -581,6 +581,15 @@ it('lets HRD send a clear payroll slip notification to each employee after payme
         ->assertJsonPath('data.0.type', 'payroll_slip')
         ->assertJsonPath('data.0.target_id', $item->id)
         ->assertJsonPath('data.0.target_page', '/payroll');
+
+    $this->getJson('/api/v1/payroll/slips')
+        ->assertOk()
+        ->assertJsonCount(0, 'data');
+
+    $period->update(['status' => PayrollPeriod::STATUS_PAID]);
+    $this->getJson('/api/v1/payroll/slips')
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $item->id);
 });
 
 it('allows direct Excel export and preserves manual payroll transitions', function () {
@@ -629,8 +638,8 @@ it('allows direct Excel export and preserves manual payroll transitions', functi
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('Unduh Excel')
-        ->assertSee('Kirim Slip')
-        ->assertSee('Slip dikirim ke aplikasi karyawan')
+        ->assertSee('Konfirmasi Pembayaran')
+        ->assertDontSee('Kirim Slip Gaji')
         ->assertDontSee('Setujui Payroll');
 
     $this->post(route('admin.payroll.paid', $period), ['payment_reference' => 'BUKTI-2026-001'])

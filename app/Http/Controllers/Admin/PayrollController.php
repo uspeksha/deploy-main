@@ -282,11 +282,7 @@ class PayrollController extends Controller
 
         return DB::transaction(function () use ($period) {
             $lockedPeriod = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
-            abort_unless(
-                $lockedPeriod->status === PayrollPeriod::STATUS_PAID,
-                409,
-                'Slip hanya dapat dikirim setelah payroll berstatus Dibayarkan.',
-            );
+            abort_unless($lockedPeriod->status === PayrollPeriod::STATUS_APPROVED, 409, 'Slip hanya dapat dikirim setelah payroll disetujui.');
 
             $items = $lockedPeriod->items()->select(['id', 'user_id'])->get();
             abort_if($items->isEmpty(), 409, 'Payroll ini belum memiliki slip karyawan untuk dikirim.');
@@ -294,8 +290,8 @@ class PayrollController extends Controller
             $items->each(function (PayrollItem $item) use ($lockedPeriod): void {
                 Notification::query()->create([
                     'user_id' => $item->user_id,
-                    'title' => 'Slip gaji tersedia',
-                    'message' => "Slip gaji periode {$lockedPeriod->label} tersedia di aplikasi. Buka menu Layanan HR > Slip Gaji.",
+                    'title' => 'Payroll disetujui',
+                    'message' => "Payroll periode {$lockedPeriod->label} sudah disetujui. Slip gaji tersedia di aplikasi setelah pembayaran dikonfirmasi.",
                     'type' => 'payroll_slip',
                     'target_page' => '/payroll',
                     'target_id' => $item->id,
