@@ -403,7 +403,7 @@ it('denies the non-HRD admin role across all protected payroll actions', functio
         ->and($item->fresh()->net_pay)->toBe(0);
 });
 
-it('allows HRD to permanently delete unpaid payrolls and protects paid payroll records', function () {
+it('allows HRD to permanently delete payrolls regardless of payment status', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $draftPeriod = PayrollPeriod::query()->create([
         'year' => 2026,
@@ -495,8 +495,7 @@ it('allows HRD to permanently delete unpaid payrolls and protects paid payroll r
         ->assertSee(route('admin.payroll.destroy', $approvedPeriod))
         ->assertSee(route('admin.payroll.destroy', $pendingPeriod))
         ->assertSee(route('admin.payroll.destroy', $cancelledPeriod))
-        ->assertDontSee(route('admin.payroll.destroy', $paidPeriod))
-        ->assertSee('Tidak bisa dihapus');
+        ->assertSee(route('admin.payroll.destroy', $paidPeriod));
 
     $this->actingAs($hrd)
         ->delete(route('admin.payroll.destroy', $draftPeriod))
@@ -514,19 +513,19 @@ it('allows HRD to permanently delete unpaid payrolls and protects paid payroll r
     $this->delete(route('admin.payroll.destroy', $approvedPeriod))
         ->assertRedirect(route('admin.payroll.index'));
     $this->delete(route('admin.payroll.destroy', $paidPeriod))
-        ->assertRedirect(route('admin.payroll.index', ['period_id' => $paidPeriod->id]))
-        ->assertSessionHas('error');
+        ->assertRedirect(route('admin.payroll.index'))
+        ->assertSessionHas('success');
     $this->delete(route('admin.payroll.destroy', $pendingPeriod))
         ->assertRedirect(route('admin.payroll.index'));
     $this->delete(route('admin.payroll.destroy', $cancelledPeriod))
         ->assertRedirect(route('admin.payroll.index'));
 
     expect(PayrollPeriod::query()->find($approvedPeriod->id))->toBeNull()
-        ->and(PayrollPeriod::query()->find($paidPeriod->id))->not->toBeNull()
+        ->and(PayrollPeriod::query()->find($paidPeriod->id))->toBeNull()
         ->and(PayrollPeriod::query()->find($pendingPeriod->id))->toBeNull()
         ->and(PayrollPeriod::query()->find($cancelledPeriod->id))->toBeNull()
-        ->and(PayrollCorrection::query()->find($correction->id))->not->toBeNull()
-        ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(5);
+        ->and(PayrollCorrection::query()->find($correction->id))->toBeNull()
+        ->and(ActivityLog::query()->where('action', 'payroll.deleted')->count())->toBe(6);
 });
 
 it('allows direct Excel export and preserves manual payroll transitions', function () {

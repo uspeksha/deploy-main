@@ -321,12 +321,6 @@ class PayrollController extends Controller
         return DB::transaction(function () use ($period) {
             $lockedPeriod = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
 
-            if ($lockedPeriod->status === PayrollPeriod::STATUS_PAID) {
-                return redirect()
-                    ->route('admin.payroll.index', ['period_id' => $lockedPeriod->id])
-                    ->with('error', 'Payroll yang sudah dibayar tidak dapat dihapus. Gunakan catatan koreksi jika ada perubahan.');
-            }
-
             ActivityLog::log('payroll.deleted', "Payroll period ID: {$lockedPeriod->id}", [
                 'year' => $lockedPeriod->year,
                 'month' => $lockedPeriod->month,
