@@ -53,6 +53,102 @@ jobs:
           printf '%s\n' "$PRODUCTION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
 
+      - name: Prepare isolated persistent payroll-signature storage
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+
+          app_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one running Sistem Absensi app at port 8081."
+            exit 1
+          fi
+          app_id="$app_ids"
+          if [ "$(docker port "$app_id" 80/tcp)" != "127.0.0.1:8081" ] ||
+            ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The existing Sistem Absensi app is unhealthy or has an unexpected port binding."
+            exit 1
+          fi
+
+          production_dir="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$app_id")"
+          config_files="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "$app_id")"
+          if [ -z "$production_dir" ] || [ ! -d "$production_dir" ] || [ -z "$config_files" ]; then
+            echo "Could not resolve the existing Sistem Absensi Compose project."
+            exit 1
+          fi
+          if ! sudo -n true; then
+            echo "Non-interactive sudo is required to prepare private signature storage."
+            exit 1
+          fi
+
+          compose=(sudo -n docker compose -p followme-app --project-directory "$production_dir")
+          IFS=',' read -r -a config_paths <<< "$config_files"
+          for config_path in "${config_paths[@]}"; do
+            case "$config_path" in
+              "$production_dir"/*) ;;
+              *)
+                echo "A production Compose config resolves outside the Sistem Absensi project."
+                exit 1
+                ;;
+            esac
+            if [ ! -f "$config_path" ]; then
+              echo "A production Compose config is missing."
+              exit 1
+            fi
+            compose+=(-f "$config_path")
+          done
+
+          override="$production_dir/compose.payroll-signature-storage.yaml"
+          override_contents=$'services:\n  app:\n    volumes:\n      - payroll_signature_storage:/var/www/html/storage/app/private/payroll-signatures\nvolumes:\n  payroll_signature_storage:\n    name: followme-app_payroll_signature_storage\n'
+          expected_hash="$(printf '%s' "$override_contents" | sha256sum | awk '{print $1}')"
+          if sudo -n test -e "$override"; then
+            actual_hash="$(sudo -n sha256sum "$override" | awk '{print $1}')"
+            if [ "$actual_hash" != "$expected_hash" ]; then
+              echo "A different payroll signature Compose override already exists; refusing to overwrite it."
+              exit 1
+            fi
+          else
+            printf '%s' "$override_contents" | sudo -n tee "$override" >/dev/null
+            sudo -n chmod 644 "$override"
+          fi
+
+          volume_id="$(sudo -n docker volume inspect --format='{{.Name}}' followme-app_payroll_signature_storage 2>/dev/null || true)"
+          if [ -z "$volume_id" ]; then
+            sudo -n docker volume create \
+              --label com.docker.compose.project=followme-app \
+              --label com.docker.compose.volume=payroll_signature_storage \
+              followme-app_payroll_signature_storage >/dev/null
+            volume_path="$(sudo -n docker volume inspect --format='{{.Mountpoint}}' followme-app_payroll_signature_storage)"
+            app_uid="$(docker exec "$app_id" id -u www-data)"
+            app_gid="$(docker exec "$app_id" id -g www-data)"
+            sudo -n chown "$app_uid:$app_gid" "$volume_path"
+          else
+            volume_project="$(sudo -n docker volume inspect --format='{{ index .Labels "com.docker.compose.project" }}' followme-app_payroll_signature_storage)"
+            volume_path="$(sudo -n docker volume inspect --format='{{.Mountpoint}}' followme-app_payroll_signature_storage)"
+            app_uid="$(docker exec "$app_id" id -u www-data)"
+            app_gid="$(docker exec "$app_id" id -g www-data)"
+            if [ "$volume_project" != "followme-app" ] ||
+              [ "$(stat -c '%u:%g' "$volume_path")" != "$app_uid:$app_gid" ]; then
+              echo "Existing payroll-signature storage ownership or project label is unexpected."
+              exit 1
+            fi
+          fi
+
+          compose+=(-f "$override")
+          "${compose[@]}" config --quiet
+          echo "Prepared only the private payroll-signature volume. The running app and other services were not changed."
+          REMOTE
+
       - name: Verify the exact production app target before building or transferring
         run: |
           ssh \
@@ -122,10 +218,21 @@ jobs:
             fi
             compose+=(-f "$config_path")
           done
+          signature_override="$production_dir/compose.payroll-signature-storage.yaml"
+          if [ ! -f "$signature_override" ] ||
+            [ "$(sha256sum "$signature_override" | awk '{print $1}')" != "$(printf '%s' $'services:\n  app:\n    volumes:\n      - payroll_signature_storage:/var/www/html/storage/app/private/payroll-signatures\nvolumes:\n  payroll_signature_storage:\n    name: followme-app_payroll_signature_storage\n' | sha256sum | awk '{print $1}')" ]; then
+            echo "The isolated persistent payroll-signature Compose override is missing or changed."
+            exit 1
+          fi
+          compose+=(-f "$signature_override")
 
           services="$("${compose[@]}" config --services)"
           if ! grep -Fxq app <<< "$services"; then
             echo "The production Compose configuration does not define the app service."
+            exit 1
+          fi
+          if ! sudo -n docker volume inspect followme-app_payroll_signature_storage >/dev/null; then
+            echo "The private payroll-signature volume is missing; refusing deployment."
             exit 1
           fi
           if ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
@@ -319,9 +426,20 @@ jobs:
             fi
             compose+=(-f "$config_path")
           done
+          signature_override="$production_dir/compose.payroll-signature-storage.yaml"
+          if [ ! -f "$signature_override" ] ||
+            [ "$(sha256sum "$signature_override" | awk '{print $1}')" != "$(printf '%s' $'services:\n  app:\n    volumes:\n      - payroll_signature_storage:/var/www/html/storage/app/private/payroll-signatures\nvolumes:\n  payroll_signature_storage:\n    name: followme-app_payroll_signature_storage\n' | sha256sum | awk '{print $1}')" ]; then
+            echo "The isolated persistent payroll-signature Compose override is missing or changed."
+            exit 1
+          fi
+          compose+=(-f "$signature_override")
           services="$("${compose[@]}" config --services)"
           if ! grep -Fxq app <<< "$services"; then
             echo "Production Compose configuration does not define app."
+            exit 1
+          fi
+          if ! sudo -n docker volume inspect followme-app_payroll_signature_storage >/dev/null; then
+            echo "Private payroll-signature volume is missing; refusing deployment."
             exit 1
           fi
           if ! docker image inspect "$RELEASE_IMAGE" >/dev/null 2>&1; then
@@ -379,6 +497,7 @@ jobs:
             restore_previous_app
             exit 1
           fi
+          migrations_completed=false
           for attempt in $(seq 1 30); do
             running_ids="$(docker ps \
               --filter publish=8081 \
@@ -388,6 +507,20 @@ jobs:
             if [ "$(printf '%s\n' "$running_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" = "1" ] &&
               [ "$(docker inspect --format='{{.Image}}' "$running_ids")" = "$release_image_id" ] &&
               curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+              if [ "$migrations_completed" = false ]; then
+                if ! docker exec "$running_ids" php artisan migrate --force; then
+                  echo "Database migrations failed; restoring the previous app image."
+                  restore_previous_app
+                  exit 1
+                fi
+                private_storage_mount="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/storage/app/private/payroll-signatures"}}{{.Name}}|{{.RW}}{{end}}{{end}}' "$running_ids")"
+                if [ "$private_storage_mount" != "followme-app_payroll_signature_storage|true" ]; then
+                  echo "The new app does not have the expected persistent private signature storage; restoring the previous app."
+                  restore_previous_app
+                  exit 1
+                fi
+                migrations_completed=true
+              fi
               login_page="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)"
               if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page"; then
                 echo "Sistem Absensi app release and login toggle are healthy. Previous image retained as $rollback_tag."

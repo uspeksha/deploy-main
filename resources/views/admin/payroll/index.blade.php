@@ -389,6 +389,12 @@
                                                 <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $statusClasses[$selectedPeriod->status] ?? $statusClasses['draft'] }}">
                                                     {{ $statusLabels[$selectedPeriod->status] ?? $selectedPeriod->status }}
                                                 </span>
+                                                <div class="mt-1 text-xs {{ $item->signed_at ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400' }}">
+                                                    {{ $item->signed_at ? 'Sudah ditandatangani' : 'Belum ditandatangani' }}
+                                                </div>
+                                                @if ($item->signed_at)
+                                                    <div class="mt-1 text-xs text-gray-500">{{ $item->signed_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</div>
+                                                @endif
                                             </td>
                                             <td class="px-3 py-3">
                                                 <div class="flex flex-col gap-2">

@@ -61,6 +61,9 @@ Route::middleware('throttle:api')->prefix('v1')->group(function () {
         Route::get('/user', [AuthController::class, 'user']);
         Route::get('/attendance/geofence', [AttendanceGeofenceController::class, 'show']);
         Route::get('/payroll/slips', [EmployeePayrollController::class, 'index']);
+        Route::post('/payroll/slips/{item}/signature', [EmployeePayrollController::class, 'sign'])
+            ->whereNumber('item')
+            ->middleware('throttle:5,1');
         Route::get('/payroll/slips/{item}/download', [EmployeePayrollController::class, 'download'])
             ->whereNumber('item')
             ->middleware('throttle:10,1');

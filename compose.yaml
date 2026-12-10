@@ -20,6 +20,7 @@ services:
     restart: unless-stopped
     volumes:
       - app_public_storage:/var/www/html/storage/app/public
+      - payroll_signature_storage:/var/www/html/storage/app/private/payroll-signatures
 
   db:
     image: mariadb:11.8
@@ -44,6 +45,8 @@ services:
 volumes:
   app_public_storage:
     name: deploy-main_app_public_storage
+  payroll_signature_storage:
+    name: deploy-main_payroll_signature_storage
   mariadb_data:
     name: deploy-main_mariadb_data
 
