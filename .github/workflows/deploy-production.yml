@@ -288,6 +288,30 @@ jobs:
             fi
           fi
 
+          d3_rollback_ref="deploy-main:rollback-48007202032"
+          if docker image inspect "$d3_rollback_ref" >/dev/null 2>&1; then
+            d3_image_id="$(docker image inspect --format='{{.Id}}' "$d3_rollback_ref")"
+            if [ "$d3_image_id" = "$app_image_id" ]; then
+              echo "Skipping D3BCC image cleanup because it is currently used by the app."
+            else
+              d3_is_used=false
+              for container_id in $(docker ps -aq); do
+                if [ "$(docker inspect --format='{{.Image}}' "$container_id")" = "$d3_image_id" ]; then
+                  d3_is_used=true
+                  break
+                fi
+              done
+              if [ "$d3_is_used" = false ]; then
+                d3_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$d3_image_id" | sed '/^$/d')"
+                if [ -n "$d3_tags" ]; then
+                  echo "Removing only confirmed unused D3BCC image tags:"
+                  printf '  %s\n' $d3_tags
+                  docker rmi $d3_tags
+                fi
+              fi
+            fi
+          fi
+
           image_groups=(
             "deploy-main:release-ce4db34d9ed110035eda53bd613772c04aeb447d|deploy-main:rollback-47981553560"
             "deploy-main:release-148ba70c2310fc9c578dedeae9a5f109693ba039|deploy-main:rollback-47281862408"
