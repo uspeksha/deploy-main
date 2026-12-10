@@ -138,7 +138,7 @@ jobs:
             app_uid="$(docker exec "$app_id" id -u www-data)"
             app_gid="$(docker exec "$app_id" id -g www-data)"
             if [ "$volume_project" != "followme-app" ] ||
-              [ "$(stat -c '%u:%g' "$volume_path")" != "$app_uid:$app_gid" ]; then
+              [ "$(sudo -n stat -c '%u:%g' "$volume_path")" != "$app_uid:$app_gid" ]; then
               echo "Existing payroll-signature storage ownership or project label is unexpected."
               exit 1
             fi
