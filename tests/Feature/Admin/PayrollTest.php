@@ -590,6 +590,56 @@ it('lets HRD send a simple payroll slip notice after approval and makes that sli
         ->assertJsonPath('data.0.paid_at', null);
 });
 
+it('lets HRD resend a simple payroll slip notice after payment without reconciliation controls', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create(['role' => 'karyawan']);
+    $period = PayrollPeriod::query()->create([
+        'year' => 2026,
+        'month' => 10,
+        'period_number' => 1,
+        'start_date' => '2026-10-01',
+        'end_date' => '2026-10-15',
+        'status' => PayrollPeriod::STATUS_PAID,
+        'generated_by' => $hrd->id,
+        'paid_by' => $hrd->id,
+        'paid_at' => now(),
+        'payment_reference' => 'PAYROLL-PAID-001',
+    ]);
+    $item = PayrollItem::query()->create([
+        'payroll_period_id' => $period->id,
+        'user_id' => $employee->id,
+        'employee_id' => $employee->id_karyawan,
+        'employee_name' => $employee->name,
+        'employment_type' => 'freelance',
+        'work_days' => 1,
+        'daily_rate' => 120000,
+        'gross_pay' => 120000,
+        'late_occurrences' => 0,
+        'total_late_minutes' => 0,
+        'late_deduction' => 0,
+        'other_deductions' => 0,
+        'net_pay' => 120000,
+        'attendance_snapshot' => [],
+        'slip_number' => "SLIP-{$employee->id}",
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertOk()
+        ->assertSee('Kirim Slip Gaji')
+        ->assertDontSee('Rekonsiliasi')
+        ->assertDontSee('Catat Koreksi');
+
+    $this->post(route('admin.payroll.send-slips', $period))
+        ->assertRedirect(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertSessionHas('success', 'Notifikasi slip dikirim ke 1 akun karyawan.');
+
+    $notification = Notification::query()->where('type', 'payroll_slip')->sole();
+    expect($notification->user_id)->toBe($employee->id)
+        ->and($notification->target_id)->toBe($item->id)
+        ->and($notification->message)->toContain('Pembayaran sudah dikonfirmasi.');
+});
+
 it('allows direct Excel export and preserves manual payroll transitions', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create(['role' => 'karyawan']);

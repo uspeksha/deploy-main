@@ -234,7 +234,7 @@
                                             </button>
                                         </form>
                                     @endif
-                                    @if ($selectedPeriod->status === 'approved')
+                                    @if (in_array($selectedPeriod->status, ['approved', 'paid'], true))
                                         <form method="POST" action="{{ route('admin.payroll.send-slips', $selectedPeriod) }}" onsubmit="return confirm('Kirim notifikasi slip gaji ke karyawan pada periode ini?')">
                                             @csrf
                                             <button class="{{ $primaryButtonClasses }}">
