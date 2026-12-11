@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      reclaim_hrd_disk_candidate:
+        description: Remove only the pre-inspected unused HRD release image group
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -422,6 +427,96 @@ jobs:
           echo "Sistem Absensi /up and /login are healthy."
           REMOTE
 
+      - name: Reclaim only the inspected HRD-release image group
+        if: inputs.reclaim_hrd_disk_candidate
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+
+          release_ref="deploy-main:release-5434da8f5a29759196146a66753854f2d557cfcd"
+          rollback_ref="deploy-main:rollback-48711341876"
+          app_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Refusing targeted image cleanup because the verified app target is not unique."
+            exit 1
+          fi
+          app_id="$app_ids"
+          if [ "$(docker port "$app_id" 80/tcp)" != "127.0.0.1:8081" ]; then
+            echo "Refusing targeted image cleanup because the app binding changed."
+            exit 1
+          fi
+          app_image_id="$(docker inspect --format='{{.Image}}' "$app_id")"
+
+          release_exists=false
+          rollback_exists=false
+          docker image inspect "$release_ref" >/dev/null 2>&1 && release_exists=true
+          docker image inspect "$rollback_ref" >/dev/null 2>&1 && rollback_exists=true
+          if [ "$release_exists" != "$rollback_exists" ]; then
+            echo "The inspected HRD candidate image group is incomplete; refusing cleanup."
+            exit 1
+          fi
+          if [ "$release_exists" = false ]; then
+            echo "The inspected HRD candidate image group is already absent."
+          else
+            candidate_image_id="$(docker image inspect --format='{{.Id}}' "$release_ref")"
+            if [ "$candidate_image_id" = "$app_image_id" ] ||
+              [ "$(docker image inspect --format='{{.Id}}' "$rollback_ref")" != "$candidate_image_id" ]; then
+              echo "The HRD candidate is active or its release and rollback tags diverged."
+              exit 1
+            fi
+            for protected_ref in deploy-main:rollback-48467616458 deploy-main:rollback-48468672890; do
+              if docker image inspect "$protected_ref" >/dev/null 2>&1 &&
+                [ "$(docker image inspect --format='{{.Id}}' "$protected_ref")" = "$candidate_image_id" ]; then
+                echo "The HRD candidate matches a protected rollback image; refusing cleanup."
+                exit 1
+              fi
+            done
+
+            expected_tags="$(printf '%s\n' "$release_ref" "$rollback_ref" | sort)"
+            actual_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$candidate_image_id" | sed '/^$/d' | sort)"
+            if [ "$actual_tags" != "$expected_tags" ]; then
+              echo "The HRD candidate tag set changed; refusing cleanup."
+              exit 1
+            fi
+
+            all_container_ids="$(docker ps -aq)"
+            while IFS= read -r container_id; do
+              [ -n "$container_id" ] || continue
+              if [ "$(docker inspect --format='{{.Image}}' "$container_id")" = "$candidate_image_id" ]; then
+                container_name="$(docker inspect --format='{{.Name}}' "$container_id" | sed 's#^/##')"
+                echo "The candidate image is referenced by container $container_name; refusing cleanup."
+                exit 1
+              fi
+            done <<< "$all_container_ids"
+
+            echo "Removing only the pre-inspected, unreferenced HRD image tags:"
+            printf '  %s\n' "$release_ref" "$rollback_ref"
+            docker image rm "$release_ref" "$rollback_ref"
+            if docker image inspect "$release_ref" >/dev/null 2>&1 ||
+              docker image inspect "$rollback_ref" >/dev/null 2>&1; then
+              echo "An HRD candidate image tag remains after targeted cleanup."
+              exit 1
+            fi
+          fi
+
+          df -h /var/lib/docker
+          available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
+          if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
+            echo "Less than 1.5 GiB is available after targeted cleanup; refusing deployment."
+            exit 1
+          fi
+          REMOTE
+
       - name: Reclaim only verified unused release images
         if: inputs.remove_failed_release_image
         run: |
@@ -512,7 +607,6 @@ jobs:
             "deploy-main:release-50fd7d8874c26f8ac4163b872acd777b6f8d7e2e|deploy-main:rollback-44455167906"
             "deploy-main:release-11e9901156dc048457caacf662a9c4824a8541d7|deploy-main:rollback-48251233457"
             "deploy-main:release-86b98a2b24f5acb1db4379fed291c44d9808e24f|deploy-main:rollback-48248725675"
-            "deploy-main:release-5434da8f5a29759196146a66753854f2d557cfcd|deploy-main:rollback-48711341876"
           )
           container_ids="$(docker ps -aq)"
 
