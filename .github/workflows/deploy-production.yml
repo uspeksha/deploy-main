@@ -316,6 +316,7 @@ jobs:
             "deploy-main:release-679f42fbd128aa0274ccafc1bf3645104d0361fb"
             "deploy-main:release-474b59dea625432379be029c6af8caca84db472a|deploy-main:rollback-48699560280"
             "deploy-main:release-8bfbd6eb8f9e1b8866944c1ee0601446c5953736|deploy-main:rollback-48508752461|deploy-main:rollback-48512666742"
+            "deploy-main:release-6e39c532d2a632be78fd4a3a15d7c34aff1b63f7|deploy-main:rollback-48706099978"
             "deploy-main:release-b96bb1ca5aa244fb9c1205a5f501c47037bda8e4"
             "deploy-main:30c6dfe16807c3f257682b7774568259f9ef3e69"
             "deploy-main:release-b3db9326b40766757d56c13141a7fccefffeb93b"
