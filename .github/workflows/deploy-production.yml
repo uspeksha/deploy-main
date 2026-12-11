@@ -352,9 +352,19 @@ jobs:
             route_changed=true
           fi
 
-          if ! docker exec "$app_id" php -l /var/www/html/routes/web.php ||
-            ! docker exec "$app_id" php artisan route:list --path=admin/payroll --no-ansi |
-              grep -Fq 'admin.payroll.send-slips'; then
+          if ! docker exec "$app_id" php -l /var/www/html/routes/web.php; then
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            echo "The mounted payroll route file is invalid; the route overlay was restored."
+            exit 1
+          fi
+          if ! docker exec "$app_id" php artisan route:clear; then
+            echo "Could not clear the stale route cache for the verified app."
+            exit 1
+          fi
+          if ! docker exec "$app_id" php artisan route:list --path=admin/payroll --no-ansi |
+            grep -Fq 'admin.payroll.send-slips'; then
             if [ "$route_changed" = true ]; then
               restore_route_overlay
             fi
