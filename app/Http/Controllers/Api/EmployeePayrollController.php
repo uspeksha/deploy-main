@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\PayrollItem;
+use App\Models\PayrollLatenessDetail;
 use App\Models\PayrollPeriod;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
@@ -45,30 +46,36 @@ class EmployeePayrollController extends Controller
     {
         $items = $this->availableSlipsQuery((int) $request->user()->id)
             ->with('period:id,year,month,period_number,start_date,end_date,status,approved_at,paid_at,payment_reference')
+            ->with('latenessDetails')
             ->orderByDesc('payroll_period_id')
             ->paginate(12);
 
         return response()->json([
             'success' => true,
-            'data' => $items->getCollection()->map(fn (PayrollItem $item): array => [
-                'id' => $item->id,
-                'slip_number' => $item->slip_number,
-                'year' => $item->period->year,
-                'month' => $item->period->month,
-                'period_number' => $item->period->period_number,
-                'start_date' => $item->period->start_date->toDateString(),
-                'end_date' => $item->period->end_date->toDateString(),
-                'work_days' => $item->work_days,
-                'gross_pay' => $item->gross_pay,
-                'late_deduction' => $item->late_deduction,
-                'other_deductions' => $item->other_deductions,
-                'net_pay' => $item->net_pay,
-                'status' => $item->period->status,
-                'approved_at' => $item->period->approved_at?->toIso8601String(),
-                'paid_at' => $item->period->paid_at?->toIso8601String(),
-                'payment_reference' => $item->period->payment_reference,
-                'signed_at' => $item->signed_at?->toIso8601String(),
-            ])->values(),
+            'data' => $items->getCollection()->map(function (PayrollItem $item): array {
+                $isSigned = $item->signed_at !== null && $item->signature_path !== null;
+
+                return [
+                    'id' => $item->id,
+                    'slip_number' => $item->slip_number,
+                    'year' => $item->period->year,
+                    'month' => $item->period->month,
+                    'period_number' => $item->period->period_number,
+                    'start_date' => $item->period->start_date->toDateString(),
+                    'end_date' => $item->period->end_date->toDateString(),
+                    'work_days' => $item->work_days,
+                    'gross_pay' => $isSigned ? $item->gross_pay : null,
+                    'late_deduction' => $isSigned ? $item->late_deduction : null,
+                    'other_deductions' => $isSigned ? $item->other_deductions : null,
+                    'net_pay' => $isSigned ? $item->net_pay : null,
+                    'daily_details' => $isSigned ? $this->dailyBreakdown($item) : null,
+                    'status' => $item->period->status,
+                    'approved_at' => $item->period->approved_at?->toIso8601String(),
+                    'paid_at' => $item->period->paid_at?->toIso8601String(),
+                    'payment_reference' => $item->period->payment_reference,
+                    'signed_at' => $isSigned ? $item->signed_at->toIso8601String() : null,
+                ];
+            })->values(),
             'meta' => [
                 'current_page' => $items->currentPage(),
                 'last_page' => $items->lastPage(),
@@ -76,6 +83,40 @@ class EmployeePayrollController extends Controller
                 'total' => $items->total(),
             ],
         ]);
+    }
+
+    /**
+     * @return list<array{work_date: string, daily_rate: int, late_minutes: int, late_deduction: int, net_pay: int}>
+     */
+    private function dailyBreakdown(PayrollItem $item): array
+    {
+        $latenessByDate = $item->latenessDetails->keyBy(
+            fn (PayrollLatenessDetail $detail): string => $detail->work_date->toDateString(),
+        );
+        $snapshot = $item->attendance_snapshot ?? [];
+        $dailyDetails = $snapshot['daily_details'] ?? collect($snapshot['work_dates'] ?? [])
+            ->map(fn (string $workDate): array => [
+                'work_date' => $workDate,
+                'daily_rate' => $item->daily_rate,
+                'late_minutes' => 0,
+            ])
+            ->all();
+
+        return collect($dailyDetails)->map(function (array $detail) use ($latenessByDate): array {
+            $workDate = (string) $detail['work_date'];
+            $dailyRate = (int) ($detail['daily_rate'] ?? 0);
+            $lateness = $latenessByDate->get($workDate);
+            $lateMinutes = (int) ($lateness->late_minutes ?? $detail['late_minutes'] ?? 0);
+            $lateDeduction = (int) ($lateness->deduction_amount ?? 0);
+
+            return [
+                'work_date' => $workDate,
+                'daily_rate' => $dailyRate,
+                'late_minutes' => $lateMinutes,
+                'late_deduction' => $lateDeduction,
+                'net_pay' => max(0, $dailyRate - $lateDeduction),
+            ];
+        })->values()->all();
     }
 
     public function sign(Request $request, int $itemId): JsonResponse

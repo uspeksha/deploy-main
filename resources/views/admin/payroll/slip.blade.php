@@ -14,6 +14,7 @@
         .meta, .identity, .earnings, .deductions, .summary { border-collapse: collapse; width: 100%; }
         .meta td { padding: 3px 0; }
         .identity, .earnings, .deductions { margin-top: 14px; }
+        .daily-details { border-collapse: collapse; margin-top: 14px; width: 100%; }
         th { background: #e5e5e5; color: #404040; text-align: left; }
         th, td { border: 1px solid #d4d4d4; padding: 8px; }
         .section { background: #f5f5f5; font-weight: bold; margin-top: 14px; padding: 8px; }
@@ -39,6 +40,12 @@
             'paid' => 'DIBAYARKAN (KONFIRMASI MANUAL)',
             'cancelled' => 'DIBATALKAN',
         ];
+        $dailyDetails = collect($item->attendance_snapshot['daily_details'] ?? []);
+        if (! array_key_exists('daily_details', $item->attendance_snapshot ?? [])) {
+            $dailyDetails = collect($item->attendance_snapshot['work_dates'] ?? [])
+                ->map(fn ($workDate) => ['work_date' => $workDate, 'daily_rate' => $item->daily_rate, 'late_minutes' => 0]);
+        }
+        $latenessByDate = $item->latenessDetails->keyBy(fn ($detail) => $detail->work_date->toDateString());
     @endphp
     <div class="header">
         <img class="logo" src="{{ public_path('images/logo-followme.png') }}" alt="Followme" style="filter: grayscale(1);">
@@ -49,6 +56,31 @@
     <table class="meta">
         <tr><td><strong>Nomor Slip</strong></td><td>{{ $item->slip_number }}</td><td><strong>Periode</strong></td><td>{{ $period->label }}</td></tr>
         <tr><td><strong>Tanggal Terbit</strong></td><td>{{ now()->format('d/m/Y') }}</td><td><strong>Rentang</strong></td><td>{{ $period->start_date->format('d/m/Y') }} - {{ $period->end_date->format('d/m/Y') }}</td></tr>
+    </table>
+
+    <div class="section">RINCIAN GAJI PER HARI</div>
+    <table class="daily-details">
+        <thead><tr><th>Tanggal</th><th class="amount">Gaji harian</th><th class="amount">Terlambat</th><th class="amount">Potongan</th><th class="amount">Gaji hari itu</th></tr></thead>
+        <tbody>
+            @forelse ($dailyDetails as $day)
+                @php
+                    $workDate = \Carbon\Carbon::parse($day['work_date'])->toDateString();
+                    $lateness = $latenessByDate->get($workDate);
+                    $dailyRate = (int) ($day['daily_rate'] ?? $item->daily_rate);
+                    $lateMinutes = (int) ($lateness?->late_minutes ?? $day['late_minutes'] ?? 0);
+                    $lateDeduction = (int) ($lateness?->deduction_amount ?? 0);
+                @endphp
+                <tr>
+                    <td>{{ \Carbon\Carbon::parse($workDate)->format('d/m/Y') }}</td>
+                    <td class="amount">{{ $money($dailyRate) }}</td>
+                    <td class="amount">{{ $lateMinutes }} menit</td>
+                    <td class="amount">{{ $money($lateDeduction) }}</td>
+                    <td class="amount">{{ $money(max(0, $dailyRate - $lateDeduction)) }}</td>
+                </tr>
+            @empty
+                <tr><td colspan="5">Tidak ada hari kerja yang tercatat untuk periode ini.</td></tr>
+            @endforelse
+        </tbody>
     </table>
 
     <div class="section">IDENTITAS KARYAWAN</div>

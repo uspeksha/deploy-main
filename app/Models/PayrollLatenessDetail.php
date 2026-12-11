@@ -2,9 +2,15 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property Carbon $work_date
+ * @property int $late_minutes
+ * @property int $deduction_amount
+ */
 class PayrollLatenessDetail extends Model
 {
     protected $fillable = [
