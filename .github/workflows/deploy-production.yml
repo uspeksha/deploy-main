@@ -512,6 +512,7 @@ jobs:
             "deploy-main:release-50fd7d8874c26f8ac4163b872acd777b6f8d7e2e|deploy-main:rollback-44455167906"
             "deploy-main:release-11e9901156dc048457caacf662a9c4824a8541d7|deploy-main:rollback-48251233457"
             "deploy-main:release-86b98a2b24f5acb1db4379fed291c44d9808e24f|deploy-main:rollback-48248725675"
+            "deploy-main:release-5434da8f5a29759196146a66753854f2d557cfcd|deploy-main:rollback-48711341876"
           )
           container_ids="$(docker ps -aq)"
 

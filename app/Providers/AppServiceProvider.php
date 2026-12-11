@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\Absensi;
+use App\Models\AttendanceCorrection;
+use App\Observers\HrdApprovalNotificationObserver;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
@@ -25,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Absensi::observe(HrdApprovalNotificationObserver::class);
+        AttendanceCorrection::observe(HrdApprovalNotificationObserver::class);
+
         ResetPassword::createUrlUsing(function (CanResetPassword $user, string $token): string {
             $path = route('password.reset', [
                 'token' => $token,

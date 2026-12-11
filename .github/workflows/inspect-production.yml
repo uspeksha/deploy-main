@@ -158,6 +158,14 @@ jobs:
             echo "local_health_http_status=${code:-unavailable}"
             app_id="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
             if [ -n "$app_id" ]; then
+              migration_status="$(docker exec "$app_id" php artisan migrate:status --no-ansi)"
+              pending_migrations="$(printf '%s\n' "$migration_status" | grep -E '\|[[:space:]]*Pending[[:space:]]*\|' || true)"
+              echo "pending_laravel_migrations:"
+              if [ -n "$pending_migrations" ]; then
+                printf '%s\n' "$pending_migrations"
+              else
+                echo "none"
+              fi
               echo "container_update_manifest:"
               docker exec "$app_id" cat /var/www/html/public/update.json || true
               echo "local_update_manifest:"

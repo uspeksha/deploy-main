@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\EmployeeHrRequestController;
 use App\Http\Controllers\Api\EmployeePayrollController;
 use App\Http\Controllers\Api\FcmDeviceController;
 use App\Http\Controllers\Api\ForgotPasswordController;
+use App\Http\Controllers\Api\HrdApprovalController;
 use App\Http\Controllers\Api\KpiIntegrationController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\UserPasswordController;
@@ -75,6 +76,24 @@ Route::middleware('throttle:api')->prefix('v1')->group(function () {
             ->middleware('throttle:5,1');
         Route::post('/hr-requests/loans', [EmployeeHrRequestController::class, 'storeLoan'])
             ->middleware('throttle:5,1');
+        Route::post('/attendance-corrections', [HrdApprovalController::class, 'storeCorrection'])
+            ->middleware('throttle:5,1');
+        Route::post('/my/approval-requests/{type}/{id}/cancel', [HrdApprovalController::class, 'cancelOwnRequest'])
+            ->whereIn('type', ['absensi', 'attendance_correction'])
+            ->whereNumber('id')
+            ->middleware('throttle:5,1');
+        Route::prefix('hrd/approval-requests')->middleware('throttle:30,1')->group(function () {
+            Route::get('/', [HrdApprovalController::class, 'index']);
+            Route::post('/bulk-approve', [HrdApprovalController::class, 'bulkApprove'])
+                ->middleware('throttle:5,1');
+            Route::get('/{type}/{id}', [HrdApprovalController::class, 'show'])
+                ->whereIn('type', ['absensi', 'attendance_correction'])
+                ->whereNumber('id');
+            Route::post('/{type}/{id}/decision', [HrdApprovalController::class, 'decide'])
+                ->whereIn('type', ['absensi', 'attendance_correction'])
+                ->whereNumber('id')
+                ->middleware('throttle:10,1');
+        });
         Route::put('/user/password', [UserPasswordController::class, 'update'])
             ->middleware('throttle:10,1');
 

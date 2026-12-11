@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Absensi;
 use App\Models\ActivityLog;
+use App\Models\ApprovalLog;
 use App\Models\EmployeeSalaryRate;
 use App\Models\Notification;
 use App\Models\User;
@@ -36,7 +37,12 @@ class ApprovalController extends Controller
     private function getSubmissions(Request $request, string $status = 'pending')
     {
         $category = $request->input('request_category', 'all');
-        $query = Absensi::with('user')->whereIn('status_approval', ['pending', 'approved', 'rejected']);
+        $query = Absensi::with('user')
+            ->whereIn('status_approval', ['pending', 'approved', 'rejected'])
+            ->where(function ($query) {
+                $query->whereNull('hrd_approval_status')
+                    ->orWhere('hrd_approval_status', '!=', 'cancelled');
+            });
 
         if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
             $query->where('status_approval', $status);
@@ -542,11 +548,22 @@ class ApprovalController extends Controller
 
     public function handleAction(Request $request, Absensi $absensi, string $action)
     {
-        $this->ensureHrdApprover();
+        return DB::transaction(function () use ($request, $absensi, $action) {
+            $absensi = Absensi::query()
+                ->with('user')
+                ->lockForUpdate()
+                ->findOrFail($absensi->id);
+            $this->ensureDecisionApprover($absensi);
+            User::query()->whereKey($absensi->user_id)->lockForUpdate()->first();
 
-        if ($absensi->status_approval !== 'pending') {
+        if (! in_array(
+            strtolower((string) ($absensi->hrd_approval_status ?? $absensi->status_approval)),
+            ['pending', 'menunggu', 'waiting'],
+            true,
+        )) {
             return back()->with('error', 'Pengajuan sudah diproses sebelumnya.');
         }
+        abort_if((int) $absensi->user_id === (int) auth()->id(), 403, 'HRD tidak dapat memproses pengajuannya sendiri.');
 
         if ($action === 'approve' && ! $this->hasValidOvertimeInterval($absensi)) {
             return back()->with(
@@ -559,7 +576,7 @@ class ApprovalController extends Controller
             return back()->with('error', $leaveError);
         }
 
-        $currentApprover = 'HRD';
+        $currentApprover = auth()->user()->role === 'admin' ? 'Admin' : 'HRD';
         $workflowKey = 'hrd';
 
         $workflowStatus = ['hrd' => 'pending'];
@@ -650,6 +667,9 @@ class ApprovalController extends Controller
             // ✅ UPDATE DATABASE
             $absensi->forceFill([
                 'status_approval' => 'rejected',
+                'hrd_approval_status' => 'rejected',
+                'approved_by' => null,
+                'approved_at' => null,
                 'catatan_admin' => $request->catatan_admin,
                 'rejected_by' => $rejectedBy,
                 'rejected_at' => now(),
@@ -680,6 +700,8 @@ class ApprovalController extends Controller
             if ($absensi->children()->exists()) {
                 $absensi->children()->update([
                     'status_approval' => 'rejected',
+                    'hrd_approval_status' => 'rejected',
+                    'approved_by' => null,
                     'workflow_status' => $resetWorkflow,
                     'current_approval_level' => $resubmitLevel,
                     'rejected_by' => $rejectedBy,
@@ -696,8 +718,10 @@ class ApprovalController extends Controller
                 Log::info('✅ Synced REJECT status to '.$absensi->children()->count().' child records');
             }
 
+            $this->recordApprovalLog($absensi, 'rejected', $request->input('catatan_admin'));
+
             // ✅ NOTIFIKASI
-            Notification::create([
+            $this->createApprovalNotification([
                 'user_id' => $absensi->user_id,
                 'title' => 'Pengajuan '.ucfirst($submissionType).' Ditolak ❌',
                 'message' => "Pengajuan kamu ditolak oleh $currentApprover. Alasan: ".$request->catatan_admin,
@@ -724,6 +748,8 @@ class ApprovalController extends Controller
                         'status' => 'hadir',
                         'tipe' => 'normal',
                         'status_approval' => 'approved',
+                        'hrd_approval_status' => 'approved',
+                        'approved_by' => auth()->id(),
                         'approved_at' => now(),
                         'workflow_status' => $workflowStatus,
                         'rejected_by' => null,
@@ -751,7 +777,7 @@ class ApprovalController extends Controller
 
                     $absensi->update($updateData);
 
-                    Notification::create([
+                    $this->createApprovalNotification([
                         'user_id' => $absensi->user_id,
                         'title' => 'Pengajuan Koreksi Disetujui ✅',
                         'message' => "Pengajuan koreksi absen kamu telah disetujui oleh $currentApprover.",
@@ -762,6 +788,8 @@ class ApprovalController extends Controller
 
                     ActivityLog::log('Approve Koreksi Final', "Koreksi ID: {$absensi->id} dari {$absensi->user->name}", "Persetujuan final oleh: {$currentApprover}");
                 });
+
+                $this->recordApprovalLog($absensi, 'approved', $request->input('catatan_admin'));
 
                 return back()->with('success', 'Koreksi berhasil disetujui.');
             }
@@ -787,6 +815,8 @@ class ApprovalController extends Controller
                     // 1. UPDATE DATA UTAMA (PARENT)
                     $updateData = [
                         'status_approval' => 'approved',
+                        'hrd_approval_status' => 'approved',
+                        'approved_by' => auth()->id(),
                         'approved_at' => now(),
                         'workflow_status' => $workflowStatus,
                         'rejected_by' => null,
@@ -848,6 +878,8 @@ class ApprovalController extends Controller
                     if ($absensi->children()->exists()) {
                         $absensi->children()->update([
                             'status_approval' => 'approved',
+                            'hrd_approval_status' => 'approved',
+                            'approved_by' => auth()->id(),
                             'workflow_status' => $workflowStatus,
                             'current_approval_level' => $absensi->current_approval_level,
                             'approved_at' => now(),
@@ -861,7 +893,7 @@ class ApprovalController extends Controller
                     }
 
                     // 4. KIRIM NOTIFIKASI KE USER
-                    Notification::create([
+                    $this->createApprovalNotification([
                         'user_id' => $absensi->user_id,
                         'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
                         'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
@@ -978,6 +1010,8 @@ class ApprovalController extends Controller
                     // ✅ KALAU TIPE TELAT DAN DIAPPROVE → STATUS APPROVED
                     $updateData = [
                         'status_approval' => 'approved',
+                        'hrd_approval_status' => 'approved',
+                        'approved_by' => auth()->id(),
                         'approved_at' => now(),
                         'workflow_status' => $workflowStatus,
                         'rejected_by' => null,
@@ -1005,7 +1039,7 @@ class ApprovalController extends Controller
                     ]);
 
                     // Notifikasi
-                    Notification::create([
+                    $this->createApprovalNotification([
                         'user_id' => $absensi->user_id,
                         'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
                         'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
@@ -1018,10 +1052,98 @@ class ApprovalController extends Controller
                 });
             }
 
+            $this->recordApprovalLog($absensi, 'approved', $request->input('catatan_admin'));
+
             return back()->with('success', 'Berhasil disetujui.');
         }
 
         return back()->with('error', 'Aksi tidak valid.');
+        });
+    }
+
+    public function handleMobileAction(
+        Request $request,
+        Absensi $absensi,
+        string $action,
+        ?string $note,
+    ) {
+        $this->ensureDecisionApprover($absensi);
+        if ($action === 'approve' && ! $this->hasValidOvertimeInterval($absensi)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan lembur tidak dapat disetujui karena jam selesai harus setelah jam mulai.',
+            ], 422);
+        }
+        if ($action === 'approve' && ($leaveError = $this->annualLeaveApprovalError($absensi))) {
+            return response()->json(['success' => false, 'message' => $leaveError], 422);
+        }
+
+        $before = match (strtolower((string) ($absensi->hrd_approval_status ?? $absensi->status_approval))) {
+            'menunggu', 'waiting' => 'pending',
+            default => $absensi->hrd_approval_status ?? $absensi->status_approval,
+        };
+        $request->merge(['catatan_admin' => $note]);
+        $this->handleAction($request, $absensi, $action);
+        $fresh = $absensi->fresh();
+        $status = $fresh?->hrd_approval_status ?? $fresh?->status_approval;
+        if ($status === $before || $status === 'pending') {
+            return response()->json([
+                'success' => false,
+                'message' => session('error', 'Pengajuan tidak dapat diproses.'),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $action === 'approve' ? 'Pengajuan berhasil disetujui.' : 'Pengajuan berhasil ditolak.',
+            'data' => [
+                'id' => $fresh->id,
+                'status_before' => $before,
+                'status' => $status,
+            ],
+        ]);
+    }
+
+    private function recordApprovalLog(Absensi $absensi, string $action, ?string $note): void
+    {
+        ApprovalLog::query()->create([
+            'approver_id' => auth()->id(),
+            'subject_type' => 'absensi',
+            'subject_id' => $absensi->id,
+            'action' => $action,
+            'note' => $note,
+            'acted_at' => now(),
+            'status_before' => 'pending',
+            'status_after' => $action,
+            'details' => [
+                'submission_type' => $absensi->submission_type,
+                'tipe' => $absensi->tipe,
+                'status' => $absensi->status,
+            ],
+        ]);
+    }
+
+    private function ensureDecisionApprover(Absensi $absensi): void
+    {
+        $user = auth()->user();
+        abort_unless(
+            $user?->role === 'hrd'
+                || ($user?->role === 'admin' && $absensi->user?->role === 'hrd'),
+            403,
+        );
+    }
+
+    private function createApprovalNotification(array $attributes): void
+    {
+        try {
+            Notification::query()->create($attributes);
+        } catch (\Throwable $exception) {
+            Log::warning('Gagal mengirim notifikasi approval.', [
+                'user_id' => $attributes['user_id'] ?? null,
+                'target_id' => $attributes['target_id'] ?? null,
+                'error' => $exception->getMessage(),
+            ]);
+        }
     }
 
     private function determineResubmitLevel($rejectedBy, $workflowStatus)
@@ -1047,24 +1169,31 @@ class ApprovalController extends Controller
         $invalidOvertimeCount = 0;
         $invalidAnnualLeaveCount = 0;
         foreach ($ids as $id) {
-            $absensi = Absensi::find($id);
-            if ($absensi && $absensi->status_approval === 'pending') {
+            $result = DB::transaction(function () use ($id): string {
+                $absensi = Absensi::query()->with('user')->lockForUpdate()->find($id);
+                if (! $absensi
+                    || ($absensi->hrd_approval_status ?? $absensi->status_approval) !== 'pending'
+                    || (int) $absensi->user_id === (int) auth()->id()) {
+                    return 'skip';
+                }
+                User::query()->whereKey($absensi->user_id)->lockForUpdate()->first();
                 if (! $this->hasValidOvertimeInterval($absensi)) {
-                    $invalidOvertimeCount++;
-
-                    continue;
+                    return 'invalid_overtime';
                 }
-
-                // Gunakan logic yang sama dengan handleAction
-                // Untuk mempermudah, kita panggil logic approval di sini
-                // Kita asumsikan action adalah 'approve' karena tombolnya 'Approve Terpilih'
-
                 if (! $this->approveSingleRecord($absensi)) {
-                    $invalidAnnualLeaveCount++;
-
-                    continue;
+                    return 'invalid_leave';
                 }
+                $this->recordApprovalLog($absensi, 'approved', null);
+
+                return 'approved';
+            });
+
+            if ($result === 'approved') {
                 $count++;
+            } elseif ($result === 'invalid_overtime') {
+                $invalidOvertimeCount++;
+            } elseif ($result === 'invalid_leave') {
+                $invalidAnnualLeaveCount++;
             }
         }
 
@@ -1118,6 +1247,7 @@ class ApprovalController extends Controller
 
     private function approveSingleRecord(Absensi $absensi)
     {
+        User::query()->whereKey($absensi->user_id)->lockForUpdate()->first();
         if ($this->annualLeaveApprovalError($absensi)) {
             return false;
         }
@@ -1147,6 +1277,8 @@ class ApprovalController extends Controller
                 // Cek jika izin pulang cepat
                 $updateData = [
                     'status_approval' => 'approved',
+                    'hrd_approval_status' => 'approved',
+                    'approved_by' => auth()->id(),
                     'approved_at' => now(),
                     'workflow_status' => $workflowStatus,
                     'rejected_by' => null,
@@ -1205,6 +1337,8 @@ class ApprovalController extends Controller
                 if ($absensi->children()->exists()) {
                     $absensi->children()->update([
                         'status_approval' => 'approved',
+                        'hrd_approval_status' => 'approved',
+                        'approved_by' => auth()->id(),
                         'workflow_status' => $workflowStatus,
                         'current_approval_level' => $absensi->current_approval_level,
                         'approved_at' => now(),
@@ -1216,7 +1350,7 @@ class ApprovalController extends Controller
                     ]);
                 }
 
-                Notification::create([
+                $this->createApprovalNotification([
                     'user_id' => $absensi->user_id,
                     'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
                     'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
@@ -1272,6 +1406,8 @@ class ApprovalController extends Controller
             DB::transaction(function () use ($absensi, $workflowStatus, $overtimeMinutes, $overtimePay, $newFinalSalary, $currentApprover, $submissionType, $targetPage) {
                 $updateData = [
                     'status_approval' => 'approved',
+                    'hrd_approval_status' => 'approved',
+                    'approved_by' => auth()->id(),
                     'approved_at' => now(),
                     'workflow_status' => $workflowStatus,
                     'rejected_by' => null,
@@ -1293,7 +1429,7 @@ class ApprovalController extends Controller
 
                 $absensi->update($updateData);
 
-                Notification::create([
+                $this->createApprovalNotification([
                     'user_id' => $absensi->user_id,
                     'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
                     'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
