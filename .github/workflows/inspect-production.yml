@@ -283,7 +283,7 @@ jobs:
           echo "no_laravel_error_entries_found=yes" . PHP_EOL;
           '
               echo "registered_payroll_routes:"
-              docker exec "$app_id" php artisan route:list --path=admin/payroll --columns=method,uri,name --no-ansi
+              docker exec "$app_id" php artisan route:list --path=admin/payroll --no-ansi
             fi
           else
             echo "local_health_http_status=not-checked-curl-unavailable"
