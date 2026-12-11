@@ -177,6 +177,14 @@
                                         </td>
                                         <td class="px-4 py-3">
                                             <div class="flex flex-wrap gap-2">
+                                                @if (in_array($periodRow->status, ['approved', 'paid'], true))
+                                                    <form method="POST" action="{{ route('admin.payroll.send-slips', $periodRow) }}" onsubmit="return confirm('Kirim notifikasi slip gaji ke karyawan pada periode ini?')">
+                                                        @csrf
+                                                        <button class="{{ $primaryButtonClasses }} min-h-9 px-3 py-1.5">
+                                                            <i class="fas fa-paper-plane"></i> Kirim Slip Gaji
+                                                        </button>
+                                                    </form>
+                                                @endif
                                                 <a href="{{ route('admin.payroll.index', ['period_id' => $periodRow->id]) }}#rincian-payroll" class="{{ $primaryButtonClasses }} min-h-9 px-3 py-1.5">
                                                 <i class="fas fa-eye"></i> Lihat
                                                 </a>
@@ -235,12 +243,6 @@
                                         </form>
                                     @endif
                                     @if (in_array($selectedPeriod->status, ['approved', 'paid'], true))
-                                        <form method="POST" action="{{ route('admin.payroll.send-slips', $selectedPeriod) }}" onsubmit="return confirm('Kirim notifikasi slip gaji ke karyawan pada periode ini?')">
-                                            @csrf
-                                            <button class="{{ $primaryButtonClasses }}">
-                                                <i class="fas fa-paper-plane"></i> Kirim Slip Gaji
-                                            </button>
-                                        </form>
                                         <details class="w-full sm:w-auto">
                                             <summary class="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white">
                                                 Opsi pembayaran

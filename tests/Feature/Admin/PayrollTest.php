@@ -560,9 +560,14 @@ it('lets HRD send a simple payroll slip notice after approval and makes that sli
     ]);
 
     $this->actingAs($hrd)
-        ->get(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->get(route('admin.payroll.index'))
         ->assertOk()
         ->assertSee('Kirim Slip Gaji')
+        ->assertSee(route('admin.payroll.send-slips', $period));
+
+    $this->actingAs($hrd)
+        ->get(route('admin.payroll.index', ['period_id' => $period->id]))
+        ->assertOk()
         ->assertSee('Opsi pembayaran')
         ->assertDontSee('Kirim Slip ke Aplikasi Karyawan');
 
