@@ -243,6 +243,161 @@ jobs:
           echo "Verified one healthy followme-app app container at 127.0.0.1:8081. No production changes made."
           REMOTE
 
+      - name: Repair only the missing mounted payroll route
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+
+          app_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one running Sistem Absensi app at port 8081."
+            exit 1
+          fi
+          app_id="$app_ids"
+          if [ "$(docker port "$app_id" 80/tcp)" != "127.0.0.1:8081" ] ||
+            ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The existing Sistem Absensi app is unhealthy or has an unexpected port binding."
+            exit 1
+          fi
+
+          production_dir="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$app_id")"
+          route_sources="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/routes/web.php"}}{{println .Source}}{{end}}{{end}}' "$app_id" | sed '/^$/d')"
+          if [ -z "$production_dir" ] || [ ! -d "$production_dir" ] ||
+            [ "$(printf '%s\n' "$route_sources" | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Could not resolve one mounted web route file for the verified app."
+            exit 1
+          fi
+          route_source="$route_sources"
+          case "$route_source" in
+            "$production_dir"/hotfix/departments-hidden/web.php) ;;
+            *)
+              echo "The mounted route file is not the expected Sistem Absensi hotfix overlay."
+              exit 1
+              ;;
+          esac
+          if ! sudo -n true || ! sudo -n test -f "$route_source"; then
+            echo "Non-interactive access to the verified route overlay is unavailable."
+            exit 1
+          fi
+
+          route_anchor="    Route::post('/periods/{period}/paid', [PayrollController::class, 'markPaid'])->name('paid');"
+          route_line="    Route::post('/periods/{period}/send-slips', [PayrollController::class, 'sendSlips'])->name('send-slips');"
+          route_changed=false
+          backup=""
+          temp_file=""
+          restore_route_overlay() {
+            if [ -n "$backup" ] && sudo -n test -f "$backup"; then
+              if ! sudo -n tee "$route_source" < "$backup" >/dev/null; then
+                echo "Could not restore the original production route overlay."
+                return 1
+              fi
+              if ! docker exec "$app_id" apachectl -k graceful; then
+                echo "Could not reload the app after restoring the route overlay."
+                return 1
+              fi
+            fi
+          }
+          trap 'if [ -n "$temp_file" ]; then rm -f -- "$temp_file"; fi' EXIT
+
+          if ! sudo -n grep -Fq "name('send-slips')" "$route_source"; then
+            anchor_count="$(sudo -n grep -Fxc "$route_anchor" "$route_source" || true)"
+            if [ "$anchor_count" != "1" ]; then
+              echo "Could not identify one exact paid route anchor; refusing to edit the overlay."
+              exit 1
+            fi
+
+            temp_file="$(mktemp /tmp/payroll-send-slips-route.XXXXXX)"
+            if ! sudo -n cat "$route_source" | awk -v anchor="$route_anchor" -v route="$route_line" '
+              $0 == anchor {
+                print
+                print route
+                inserted++
+                next
+              }
+              { print }
+              END {
+                if (inserted != 1) {
+                  exit 1
+                }
+              }
+            ' > "$temp_file"; then
+              echo "Could not prepare the targeted route overlay update."
+              exit 1
+            fi
+
+            backup="${route_source}.rollback-payroll-send-slips-$(date +%Y%m%d%H%M%S)"
+            if sudo -n test -e "$backup"; then
+              echo "The route rollback copy already exists; refusing to overwrite it."
+              exit 1
+            fi
+            if ! sudo -n cp -p "$route_source" "$backup"; then
+              echo "Could not preserve the original production route overlay."
+              exit 1
+            fi
+            if ! sudo -n tee "$route_source" < "$temp_file" >/dev/null; then
+              restore_route_overlay
+              echo "Could not update the mounted production route overlay."
+              exit 1
+            fi
+            route_changed=true
+          fi
+
+          if ! docker exec "$app_id" php -l /var/www/html/routes/web.php ||
+            ! docker exec "$app_id" php artisan route:list --path=admin/payroll --no-ansi |
+              grep -Fq 'admin.payroll.send-slips'; then
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            echo "The payroll send-slips route did not register; the route overlay was restored."
+            exit 1
+          fi
+
+          route_url="$(docker exec "$app_id" php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          echo route("admin.payroll.send-slips", ["period" => 27], false);
+          ')"
+          if [ "$route_url" != "/admin/payroll/periods/27/send-slips" ]; then
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            echo "The send-slips route generated an unexpected URL; the route overlay was restored."
+            exit 1
+          fi
+
+          if [ "$route_changed" = true ] && ! docker exec "$app_id" apachectl -k graceful; then
+            restore_route_overlay
+            echo "Could not reload the app after the route update."
+            exit 1
+          fi
+          if ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null ||
+            ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login >/dev/null; then
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            echo "Post-repair app health verification failed."
+            exit 1
+          fi
+
+          if [ "$route_changed" = true ]; then
+            echo "Registered admin.payroll.send-slips and preserved the previous route overlay for rollback."
+          else
+            echo "admin.payroll.send-slips was already registered; no route file was changed."
+          fi
+          echo "Sistem Absensi /up and /login are healthy."
+          REMOTE
+
       - name: Reclaim only verified unused release images
         if: inputs.remove_failed_release_image
         run: |
