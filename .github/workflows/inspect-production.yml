@@ -258,6 +258,16 @@ jobs:
               )) {
                   echo "exception_location=" . $location[1] . PHP_EOL;
               }
+              if (preg_match("/Route \\[([^\\]]+)\\] not defined\\./", $entry, $missingRoute)) {
+                  echo "missing_route_name=" . $missingRoute[1] . PHP_EOL;
+              }
+              if (preg_match(
+                  "/ in (\\/var\\/www\\/html\\/storage\\/framework\\/views\\/[^:\\r\\n]+:\\d+)/",
+                  $entry,
+                  $viewLocation
+              )) {
+                  echo "compiled_view_location=" . $viewLocation[1] . PHP_EOL;
+              }
               if (preg_match(
                   "/#\\d+\\s+(\\/var\\/www\\/html\\/(?:app|resources)\\/[^:\\r\\n]+:\\d+)/",
                   $entry,
@@ -272,6 +282,8 @@ jobs:
           }
           echo "no_laravel_error_entries_found=yes" . PHP_EOL;
           '
+              echo "registered_payroll_routes:"
+              docker exec "$app_id" php artisan route:list --path=admin/payroll --columns=method,uri,name --no-ansi
             fi
           else
             echo "local_health_http_status=not-checked-curl-unavailable"
