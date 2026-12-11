@@ -439,8 +439,8 @@ jobs:
             "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
           set -Eeuo pipefail
 
-          release_ref="deploy-main:release-5434da8f5a29759196146a66753854f2d557cfcd"
-          rollback_ref="deploy-main:rollback-48711341876"
+          release_ref="deploy-main:release-b6a1c9def5a600ee17d61a8e09d85e196537f82c"
+          rollback_ref="deploy-main:rollback-48733572632"
           app_ids="$(docker ps \
             --filter publish=8081 \
             --filter label=com.docker.compose.project=followme-app \
