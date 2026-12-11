@@ -309,7 +309,7 @@ jobs:
           }
           trap 'if [ -n "$temp_file" ]; then rm -f -- "$temp_file"; fi' EXIT
 
-          if ! sudo -n grep -Fq "name('send-slips')" "$route_source"; then
+          if ! sudo -n grep -Fqx "$route_line" "$route_source"; then
             anchor_count="$(sudo -n grep -Fxc "$route_anchor" "$route_source" || true)"
             if [ "$anchor_count" != "1" ]; then
               echo "Could not identify one exact paid route anchor; refusing to edit the overlay."
