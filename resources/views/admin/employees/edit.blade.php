@@ -13,6 +13,16 @@
     </x-slot>
 
     <div class="ui-page">
+        @if (session('success'))
+            <div class="rounded-r-lg border-l-4 border-emerald-500 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200" role="status">
+                {{ session('success') }}
+            </div>
+        @endif
+        @if (session('error'))
+            <div class="rounded-r-lg border-l-4 border-rose-500 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:bg-rose-900/30 dark:text-rose-200" role="alert">
+                {{ session('error') }}
+            </div>
+        @endif
         @if ($errors->any())
             <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
                 Periksa kembali data yang ditandai sebelum menyimpan.
@@ -161,6 +171,30 @@
                     <a href="{{ route('admin.absensi.approval.hrd', $employeeListQuery) }}" class="ui-button-secondary">Batal</a>
                     <button type="submit" class="ui-button-primary">Simpan perubahan</button>
                 </div>
+            </form>
+        </section>
+        <section class="ui-panel mx-auto w-full max-w-4xl space-y-4">
+            <div>
+                <h3 class="text-lg font-bold text-gray-900 dark:text-white">Akses aplikasi</h3>
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                    Role menentukan menu dan hak akses akun. Departemen HRD saja tidak otomatis memberi akses persetujuan.
+                </p>
+            </div>
+            <form method="POST" action="{{ route('admin.employees.role.update', ['user' => $user] + $employeeListQuery) }}" class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                @csrf
+                @method('PATCH')
+                <div>
+                    <x-input-label for="employee_role" value="Role akun" />
+                    <select id="employee_role" name="role" class="mt-1 w-full ui-control" required>
+                        <option value="user" @selected(old('role', $user->role) === 'user')>Karyawan — absen dan layanan karyawan</option>
+                        <option value="hrd" @selected(old('role', $user->role) === 'hrd')>HRD — absen dan persetujuan</option>
+                    </select>
+                    <x-input-error :messages="$errors->get('role')" class="mt-2" />
+                    <p class="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                        Setelah role berubah, akun akan keluar dari sesi aktif dan harus login kembali.
+                    </p>
+                </div>
+                <button type="submit" class="ui-button-primary">Simpan role</button>
             </form>
         </section>
         @include('admin.employees.hr-data')

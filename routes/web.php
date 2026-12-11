@@ -173,6 +173,8 @@ Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::cla
     Route::get('/employees/{user}', [EmployeeController::class, 'show'])->name('admin.employees.show');
     Route::get('/employees/{user}/edit', [EmployeeController::class, 'edit'])->name('admin.employees.edit');
     Route::put('/employees/{user}', [EmployeeController::class, 'update'])->name('admin.employees.update');
+    Route::patch('/employees/{user}/role', [EmployeeController::class, 'updateRole'])
+        ->name('admin.employees.role.update');
     Route::put('/employees/{user}/hr-profile', [EmployeeHrDataController::class, 'updateProfile'])
         ->name('admin.employees.hr-profile.update');
     Route::post('/employees/{user}/families', [EmployeeHrDataController::class, 'storeFamily'])

@@ -14,6 +14,8 @@ Fitur persetujuan ini menambahkan layar HRD di aplikasi Flutter dan endpoint API
 
 Fitur API dapat dimatikan dengan `HR_MOBILE_APPROVALS_ENABLED=false`. Nilai default-nya aktif.
 
+Role aplikasi berbeda dari departemen. Di web, HRD yang berwenang dapat membuka **Data Karyawan → Edit Data Karyawan → Akses aplikasi**, lalu memilih role **HRD — absen dan persetujuan**. Akun harus aktif dan sudah disetujui; perubahan role mengakhiri sesi web/API akun tersebut sehingga pengguna harus login kembali. Perubahan departemen saja tidak memberikan akses HRD.
+
 Seeder akun HRD yang sudah tersedia hanya membuat akun bila email belum terpakai:
 
 ```sh
@@ -42,6 +44,7 @@ Rollback menghapus metadata baru, tetapi tidak menghapus baris pengajuan atau ab
 
 ```sh
 php artisan test tests/Feature/Api/HrdApprovalApiTest.php
+php artisan test tests/Feature/Admin/EmployeeManagementTest.php
 php artisan test
 cd followme && flutter test
 ```

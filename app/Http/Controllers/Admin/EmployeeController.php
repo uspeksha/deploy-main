@@ -226,6 +226,52 @@ class EmployeeController extends Controller
             ->with('success', "Data {$user->name} berhasil diperbarui.");
     }
 
+    public function updateRole(Request $request, User $user)
+    {
+        $this->ensureHrd();
+        abort_unless($user->role === 'user', 404);
+        abort_if((int) $user->id === (int) auth()->id(), 403);
+
+        $validated = $request->validate([
+            'role' => ['required', Rule::in(['user', 'hrd'])],
+        ]);
+
+        if ($user->registration_status !== 'approved' || ! $user->is_active) {
+            return redirect()
+                ->route('admin.employees.edit', ['user' => $user] + $this->employeeListQuery($request))
+                ->with('error', 'Akun harus aktif dan sudah disetujui sebelum akses HRD dapat diberikan.');
+        }
+
+        DB::transaction(function () use ($user, $validated): void {
+            $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
+            abort_unless($lockedUser->role === 'user', 404);
+            abort_if((int) $lockedUser->id === (int) auth()->id(), 403);
+
+            if ($lockedUser->role === $validated['role']) {
+                return;
+            }
+
+            $lockedUser->update(['role' => $validated['role']]);
+            $lockedUser->tokens()->delete();
+            DB::table('sessions')->where('user_id', $lockedUser->id)->delete();
+        });
+
+        ActivityLog::log(
+            'Update Employee App Role',
+            "User: {$user->name}",
+            'HRD mengubah role aplikasi menjadi '.($validated['role'] === 'hrd' ? 'HRD' : 'Karyawan').'.',
+        );
+
+        return redirect()
+            ->route('admin.absensi.approval.hrd', $this->employeeListQuery($request))
+            ->with(
+                'success',
+                $validated['role'] === 'hrd'
+                    ? "Akun {$user->name} sekarang memiliki akses HRD. Minta pengguna login kembali di aplikasi."
+                    : "Akun {$user->name} kembali menggunakan akses Karyawan.",
+            );
+    }
+
     public function deactivate(Request $request, User $user)
     {
         $this->ensureHrd();

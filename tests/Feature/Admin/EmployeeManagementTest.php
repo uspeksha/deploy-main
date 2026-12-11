@@ -335,6 +335,66 @@ it('lets HRD edit employee details and reactivate a deactivated employee', funct
     expect($employee->fresh()->is_active)->toBeTrue();
 });
 
+it('allows HRD to assign HRD app access to an active approved employee', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = employeeManagementUser();
+    $employee->createToken('mobile');
+
+    $this->actingAs($hrd)
+        ->get(route('admin.employees.edit', $employee))
+        ->assertOk()
+        ->assertSee('Akses aplikasi')
+        ->assertSee('Departemen HRD saja tidak otomatis memberi akses persetujuan.')
+        ->assertSee(route('admin.employees.role.update', $employee), false);
+
+    $this->patch(route('admin.employees.role.update', $employee), [
+        'role' => 'hrd',
+    ])->assertRedirect(route('admin.absensi.approval.hrd', [
+        'section' => 'employees',
+        'employee_type' => 'freelance',
+    ]))->assertSessionHas('success');
+
+    expect($employee->fresh()->role)->toBe('hrd')
+        ->and($employee->tokens()->count())->toBe(0);
+});
+
+it('prevents non-HRD users, existing HRD accounts, and inactive employees from receiving HRD access', function () {
+    $employee = employeeManagementUser();
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.employees.role.update', $employee), ['role' => 'hrd'])
+        ->assertForbidden();
+    expect($employee->fresh()->role)->toBe('user');
+
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $this->actingAs($hrd)
+        ->patch(route('admin.employees.role.update', $hrd), ['role' => 'hrd'])
+        ->assertNotFound();
+    expect($hrd->fresh()->role)->toBe('hrd');
+
+    $inactiveEmployee = employeeManagementUser(['is_active' => false]);
+    $this->patch(route('admin.employees.role.update', $inactiveEmployee), ['role' => 'hrd'])
+        ->assertRedirect(route('admin.employees.edit', [
+            'user' => $inactiveEmployee,
+            'section' => 'employees',
+            'employee_type' => 'freelance',
+        ]))
+        ->assertSessionHas('error');
+    expect($inactiveEmployee->fresh()->role)->toBe('user');
+});
+
+it('rejects unsupported application roles when assigning employee access', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = employeeManagementUser();
+
+    $this->actingAs($hrd)
+        ->patch(route('admin.employees.role.update', $employee), ['role' => 'admin'])
+        ->assertSessionHasErrors('role');
+
+    expect($employee->fresh()->role)->toBe('user');
+});
+
 it('deactivates without deleting employee data or attendance history', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = employeeManagementUser();
