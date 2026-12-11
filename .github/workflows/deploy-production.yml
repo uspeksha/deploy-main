@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      repair_hrd_role_route_only:
+        description: Repair and verify only the missing HRD role route
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,6 +64,7 @@ jobs:
           chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
 
       - name: Prepare isolated persistent payroll-signature storage
+        if: ${{ !inputs.repair_hrd_role_route_only }}
         run: |
           ssh \
             -i "$HOME/.ssh/production" \
@@ -248,7 +254,7 @@ jobs:
           echo "Verified one healthy followme-app app container at 127.0.0.1:8081. No production changes made."
           REMOTE
 
-      - name: Repair only the missing mounted payroll route
+      - name: Repair only the mounted payroll and HRD role routes
         run: |
           ssh \
             -i "$HOME/.ssh/production" \
@@ -297,6 +303,8 @@ jobs:
 
           route_anchor="    Route::post('/periods/{period}/paid', [PayrollController::class, 'markPaid'])->name('paid');"
           route_line="    Route::post('/periods/{period}/send-slips', [PayrollController::class, 'sendSlips'])->name('send-slips');"
+          employee_route_anchor="    Route::put('/employees/{user}', [EmployeeController::class, 'update'])->name('admin.employees.update');"
+          employee_role_route_line="    Route::patch('/employees/{user}/role', [EmployeeController::class, 'updateRole'])->name('admin.employees.role.update');"
           route_changed=false
           backup=""
           temp_file=""
@@ -340,7 +348,7 @@ jobs:
               exit 1
             fi
 
-            backup="${route_source}.rollback-payroll-send-slips-$(date +%Y%m%d%H%M%S)"
+            backup="${route_source}.rollback-route-repair-$(date +%Y%m%d%H%M%S)"
             if sudo -n test -e "$backup"; then
               echo "The route rollback copy already exists; refusing to overwrite it."
               exit 1
@@ -351,6 +359,61 @@ jobs:
             fi
             if ! sudo -n tee "$route_source" < "$temp_file" >/dev/null; then
               restore_route_overlay
+              echo "Could not update the mounted production route overlay."
+              exit 1
+            fi
+            route_changed=true
+          fi
+
+          if ! sudo -n grep -Fqx "$employee_role_route_line" "$route_source"; then
+            employee_anchor_count="$(sudo -n grep -Fxc "$employee_route_anchor" "$route_source" || true)"
+            if [ "$employee_anchor_count" != "1" ]; then
+              if [ "$route_changed" = true ]; then
+                restore_route_overlay
+              fi
+              echo "Could not identify one exact employee update route anchor; refusing to edit the overlay."
+              exit 1
+            fi
+
+            if [ -z "$temp_file" ]; then
+              temp_file="$(mktemp /tmp/hrd-role-route.XXXXXX)"
+            fi
+            if ! sudo -n cat "$route_source" | awk -v anchor="$employee_route_anchor" -v route="$employee_role_route_line" '
+              $0 == anchor {
+                print
+                print route
+                inserted++
+                next
+              }
+              { print }
+              END {
+                if (inserted != 1) {
+                  exit 1
+                }
+              }
+            ' > "$temp_file"; then
+              if [ "$route_changed" = true ]; then
+                restore_route_overlay
+              fi
+              echo "Could not prepare the targeted HRD role route update."
+              exit 1
+            fi
+
+            if [ "$route_changed" = false ]; then
+              backup="${route_source}.rollback-route-repair-$(date +%Y%m%d%H%M%S)"
+              if sudo -n test -e "$backup"; then
+                echo "The route rollback copy already exists; refusing to overwrite it."
+                exit 1
+              fi
+              if ! sudo -n cp -p "$route_source" "$backup"; then
+                echo "Could not preserve the original production route overlay."
+                exit 1
+              fi
+            fi
+            if ! sudo -n tee "$route_source" < "$temp_file" >/dev/null; then
+              if [ "$route_changed" = true ]; then
+                restore_route_overlay
+              fi
               echo "Could not update the mounted production route overlay."
               exit 1
             fi
@@ -390,6 +453,18 @@ jobs:
             echo "The payroll send-slips route did not register; the route overlay was restored."
             exit 1
           fi
+          if ! docker exec "$app_id" php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          exit(Illuminate\Support\Facades\Route::has("admin.employees.role.update") ? 0 : 1);
+          '; then
+            echo "The HRD role update route did not register."
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            exit 1
+          fi
 
           route_url="$(docker exec "$app_id" php -r '
           require "vendor/autoload.php";
@@ -402,6 +477,19 @@ jobs:
               restore_route_overlay
             fi
             echo "The send-slips route generated an unexpected URL; the route overlay was restored."
+            exit 1
+          fi
+          employee_role_route_url="$(docker exec "$app_id" php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          echo route("admin.employees.role.update", ["user" => 123], false);
+          ')"
+          if [ "$employee_role_route_url" != "/admin/employees/123/role" ]; then
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            echo "The HRD role update route generated an unexpected URL; the route overlay was restored."
             exit 1
           fi
 
@@ -420,15 +508,15 @@ jobs:
           fi
 
           if [ "$route_changed" = true ]; then
-            echo "Registered admin.payroll.send-slips and preserved the previous route overlay for rollback."
+            echo "Registered the missing payroll/HRD route(s) and preserved the previous route overlay for rollback."
           else
-            echo "admin.payroll.send-slips was already registered; no route file was changed."
+            echo "The payroll and HRD routes were already registered; no route file was changed."
           fi
           echo "Sistem Absensi /up and /login are healthy."
           REMOTE
 
       - name: Reclaim only the inspected HRD-release image group
-        if: inputs.reclaim_hrd_disk_candidate
+        if: ${{ inputs.reclaim_hrd_disk_candidate && !inputs.repair_hrd_role_route_only }}
         run: |
           ssh \
             -i "$HOME/.ssh/production" \
@@ -518,7 +606,7 @@ jobs:
           REMOTE
 
       - name: Reclaim only verified unused release images
-        if: inputs.remove_failed_release_image
+        if: ${{ inputs.remove_failed_release_image && !inputs.repair_hrd_role_route_only }}
         run: |
           ssh \
             -i "$HOME/.ssh/production" \
@@ -730,9 +818,11 @@ jobs:
           REMOTE
 
       - name: Build release image from the validated main source
+        if: ${{ !inputs.repair_hrd_role_route_only }}
         run: docker build --tag "$RELEASE_IMAGE" .
 
       - name: Transfer the release image without changing running containers
+        if: ${{ !inputs.repair_hrd_role_route_only }}
         run: |
           docker save "$RELEASE_IMAGE" | ssh \
             -i "$HOME/.ssh/production" \
@@ -743,6 +833,7 @@ jobs:
             "$PRODUCTION_USER@$PRODUCTION_HOST" 'docker load'
 
       - name: Transfer the login template without changing running containers
+        if: ${{ !inputs.repair_hrd_role_route_only }}
         run: |
           for attempt in 1 2 3; do
             if scp \
@@ -763,6 +854,7 @@ jobs:
           exit 1
 
       - name: Replace only the app service and verify rollback path
+        if: ${{ !inputs.repair_hrd_role_route_only }}
         run: |
           ssh \
             -i "$HOME/.ssh/production" \
