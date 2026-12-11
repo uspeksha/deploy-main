@@ -184,6 +184,10 @@
                                                             <i class="fas fa-paper-plane"></i> Kirim Slip Gaji
                                                         </button>
                                                     </form>
+                                                @else
+                                                    <button type="button" disabled title="Slip dapat dikirim setelah payroll disetujui" aria-label="Kirim Slip Gaji: tersedia setelah payroll disetujui" class="{{ $primaryButtonClasses }} min-h-9 cursor-not-allowed px-3 py-1.5 opacity-50">
+                                                        <i class="fas fa-paper-plane"></i> Kirim Slip Gaji
+                                                    </button>
                                                 @endif
                                                 <a href="{{ route('admin.payroll.index', ['period_id' => $periodRow->id]) }}#rincian-payroll" class="{{ $primaryButtonClasses }} min-h-9 px-3 py-1.5">
                                                 <i class="fas fa-eye"></i> Lihat

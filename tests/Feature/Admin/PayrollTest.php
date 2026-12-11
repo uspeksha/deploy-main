@@ -595,6 +595,26 @@ it('lets HRD send a simple payroll slip notice after approval and makes that sli
         ->assertJsonPath('data.0.paid_at', null);
 });
 
+it('shows the send-slip action disabled until payroll is approved', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $period = PayrollPeriod::query()->create([
+        'year' => 2026,
+        'month' => 12,
+        'period_number' => 1,
+        'start_date' => '2026-12-01',
+        'end_date' => '2026-12-15',
+        'status' => PayrollPeriod::STATUS_DRAFT,
+        'generated_by' => $hrd->id,
+    ]);
+
+    $this->actingAs($hrd)
+        ->get(route('admin.payroll.index'))
+        ->assertOk()
+        ->assertSee('Kirim Slip Gaji')
+        ->assertSee('Kirim Slip Gaji: tersedia setelah payroll disetujui')
+        ->assertDontSee(route('admin.payroll.send-slips', $period));
+});
+
 it('lets HRD resend a simple payroll slip notice after payment without reconciliation controls', function () {
     $hrd = User::factory()->create(['role' => 'hrd']);
     $employee = User::factory()->create(['role' => 'karyawan']);
@@ -692,7 +712,8 @@ it('allows direct Excel export and preserves manual payroll transitions', functi
         ->assertOk()
         ->assertSee('Unduh Excel')
         ->assertSee('Konfirmasi Pembayaran')
-        ->assertDontSee('Kirim Slip Gaji')
+        ->assertSee('Kirim Slip Gaji: tersedia setelah payroll disetujui')
+        ->assertDontSee(route('admin.payroll.send-slips', $period))
         ->assertDontSee('Setujui Payroll');
 
     $this->post(route('admin.payroll.paid', $period), ['payment_reference' => 'BUKTI-2026-001'])
