@@ -166,6 +166,24 @@ jobs:
               else
                 echo "none"
               fi
+              echo "employee_record_counts:"
+              docker exec "$app_id" php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $counts = Illuminate\Support\Facades\DB::table("users")
+              ->select("role", "is_active", Illuminate\Support\Facades\DB::raw("COUNT(*) as record_count"))
+              ->groupBy("role", "is_active")
+              ->orderBy("role")
+              ->orderBy("is_active")
+              ->get();
+          foreach ($counts as $row) {
+              echo "role=" . ($row->role ?? "null")
+                  . " active=" . ($row->is_active ? "yes" : "no")
+                  . " count=" . $row->record_count . PHP_EOL;
+          }
+          echo "total_user_records=" . Illuminate\Support\Facades\DB::table("users")->count() . PHP_EOL;
+          '
               echo "container_update_manifest:"
               docker exec "$app_id" cat /var/www/html/public/update.json || true
               echo "local_update_manifest:"
