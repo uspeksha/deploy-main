@@ -86,6 +86,7 @@ jobs:
               service="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
               image_ref="$(docker inspect --format='{{.Config.Image}}' "$id")"
               image_id="$(docker inspect --format='{{.Image}}' "$id")"
+              image_created="$(docker image inspect --format='{{.Created}}' "$image_id")"
               working_dir="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$id")"
               config_files="$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "$id")"
               networks="$(docker inspect --format='{{range $network, $settings := .NetworkSettings.Networks}}{{printf "%s " $network}}{{end}}' "$id")"
@@ -94,8 +95,11 @@ jobs:
               echo "--- Container $id"
               echo "name=$name state=$state service=$service"
               echo "image_ref=$image_ref image_id=$image_id"
+              echo "image_created=$image_created"
               echo "published_ports=${ports:-none}"
               echo "networks=${networks:-none}"
+              echo "process_names:"
+              docker top "$id" -eo comm 2>/dev/null | sed -n '1,12p' || true
               if [ -n "$working_dir" ] && [ -d "$working_dir" ]; then
                 if git -C "$working_dir" rev-parse --show-toplevel >/dev/null 2>&1; then
                   branch="$(git -C "$working_dir" branch --show-current)"
