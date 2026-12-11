@@ -217,6 +217,61 @@ jobs:
           ->implode(",");
           echo "fcm_device_migrations=" . ($migrations !== "" ? $migrations : "none") . PHP_EOL;
           '
+              echo "latest_laravel_error_metadata:"
+              docker exec "$app_id" php -r '
+          $files = glob("/var/www/html/storage/logs/laravel*.log") ?: [];
+          usort($files, fn ($left, $right) => filemtime($right) <=> filemtime($left));
+          foreach ($files as $file) {
+              $contents = file_get_contents($file);
+              if (! is_string($contents) || ! preg_match_all(
+                  "/^\\[([^\\]]+)\\]\\s+production\\.(ERROR|CRITICAL):/m",
+                  $contents,
+                  $matches,
+                  PREG_OFFSET_CAPTURE
+              )) {
+                  continue;
+              }
+
+              $index = count($matches[0]) - 1;
+              $offset = $matches[0][$index][1];
+              $entry = substr($contents, $offset);
+              $nextEntry = strpos($entry, "\n[", 1);
+              if ($nextEntry !== false) {
+                  $entry = substr($entry, 0, $nextEntry);
+              }
+
+              echo "error_log_time=" . $matches[1][$index][0] . PHP_EOL;
+              if (preg_match(
+                  "/\\[object\\]\\s+\\(([^ (]+)(?:\\(code: ([^)]+)\\))?:/",
+                  $entry,
+                  $exception
+              )) {
+                  echo "exception_class=" . $exception[1] . PHP_EOL;
+                  if (isset($exception[2])) {
+                      echo "exception_code=" . $exception[2] . PHP_EOL;
+                  }
+              }
+              if (preg_match(
+                  "/ at ([^)\\r\\n]+:\\d+)\\)/",
+                  $entry,
+                  $location
+              )) {
+                  echo "exception_location=" . $location[1] . PHP_EOL;
+              }
+              if (preg_match(
+                  "/#\\d+\\s+(\\/var\\/www\\/html\\/(?:app|resources)\\/[^:\\r\\n]+:\\d+)/",
+                  $entry,
+                  $frame
+              )) {
+                  echo "first_application_frame=" . $frame[1] . PHP_EOL;
+              }
+              if (preg_match("/SQLSTATE\\[([A-Z0-9]+)\\]/", $entry, $sqlState)) {
+                  echo "sqlstate_code=" . $sqlState[1] . PHP_EOL;
+              }
+              exit(0);
+          }
+          echo "no_laravel_error_entries_found=yes" . PHP_EOL;
+          '
             fi
           else
             echo "local_health_http_status=not-checked-curl-unavailable"
