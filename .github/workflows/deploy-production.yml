@@ -363,8 +363,25 @@ jobs:
             echo "Could not clear the stale route cache for the verified app."
             exit 1
           fi
-          if ! docker exec "$app_id" php artisan route:list --path=admin/payroll --no-ansi |
-            grep -Fq 'admin.payroll.send-slips'; then
+          if ! route_list="$(docker exec "$app_id" php artisan route:list --path=admin/payroll --no-ansi 2>&1)"; then
+            printf '%s\n' "$route_list"
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            echo "Could not list payroll routes after clearing the route cache."
+            exit 1
+          fi
+          if ! printf '%s\n' "$route_list" | grep -Fq 'admin.payroll.send-slips'; then
+            echo "Mounted send-slips declarations:"
+            sudo -n grep -nF 'send-slips' "$route_source" || true
+            docker exec "$app_id" php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          echo "laravel_routes_cached=" . ($app->routesAreCached() ? "yes" : "no") . PHP_EOL;
+          echo "laravel_routes_cache_path=" . $app->getCachedRoutesPath() . PHP_EOL;
+          ' || echo "Could not inspect Laravel route-cache metadata."
+            printf '%s\n' "$route_list"
             if [ "$route_changed" = true ]; then
               restore_route_overlay
             fi
