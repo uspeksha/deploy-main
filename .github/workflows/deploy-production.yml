@@ -437,6 +437,12 @@ jobs:
           df -h /var/lib/docker
           available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
           if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
+            echo "Read-only production storage diagnostics:"
+            docker system df
+            docker image ls --filter reference='deploy-main:*' --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+            sudo -n du -x -d1 /var/lib/docker 2>/dev/null | sort -n | tail -n 12
+            sudo -n du -x -d1 /var/log 2>/dev/null | sort -n | tail -n 8
+            df -h /
             echo "Less than 1.5 GiB is available; refusing to transfer or replace the app."
             exit 1
           fi
