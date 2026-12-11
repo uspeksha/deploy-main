@@ -401,6 +401,7 @@ jobs:
             5b75683e19ec
             91df3bfbefab
             c0471f0e77f4
+            2b1eb7dab302
           )
           all_container_ids="$(docker ps -aq)"
           for image_ref in "${unused_image_ids[@]}"; do
