@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property array<string, mixed> $attendance_snapshot
  * @property-read int|string $daily_rate_summary
  * @property-read User|null $employee
- * @property-read PayrollPeriod $period
+ * @property-read PayrollPeriod|null $period
  * @property-read Collection<int, PayrollLatenessDetail> $latenessDetails
  */
 class PayrollItem extends Model

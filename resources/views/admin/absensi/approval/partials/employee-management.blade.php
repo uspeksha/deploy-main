@@ -14,6 +14,21 @@
     ], fn ($value) => $value !== null && $value !== '');
 @endphp
 <div class="space-y-6">
+        <section class="hrd-summary-grid" aria-label="Ringkasan karyawan sesuai filter">
+            <article class="hrd-summary-card">
+                <span class="hrd-summary-card-label">Total karyawan cocok</span>
+                <strong class="hrd-summary-card-value">{{ ($employeeCounts['freelance'] ?? 0) + ($employeeCounts['organik'] ?? 0) }}</strong>
+            </article>
+            <article class="hrd-summary-card">
+                <span class="hrd-summary-card-label">Mingguan</span>
+                <strong class="hrd-summary-card-value">{{ $employeeCounts['freelance'] ?? 0 }}</strong>
+            </article>
+            <article class="hrd-summary-card">
+                <span class="hrd-summary-card-label">Bulanan</span>
+                <strong class="hrd-summary-card-value">{{ $employeeCounts['organik'] ?? 0 }}</strong>
+            </article>
+        </section>
+
         <details class="ui-panel group" {{ $errors->any() && ! $errors->has('employee_file') && ! $errors->has('employee_import') && ! $errors->has('confirm_organization_department') ? 'open' : '' }}>
             <summary class="flex cursor-pointer list-none items-center justify-between gap-4">
                 <div>

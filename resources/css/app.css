@@ -298,6 +298,119 @@
   .ui-panel {
     @apply lucent-panel p-4 sm:p-5 lg:p-6;
   }
+
+  .hrd-workspace .ui-panel,
+  .hrd-workspace .ui-table-shell {
+    border-radius: 1rem;
+    box-shadow: 0 8px 22px rgba(30, 48, 61, 0.045);
+  }
+
+  .hrd-workspace .ui-table-shell {
+    overflow-x: auto;
+  }
+
+  .hrd-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.75rem;
+  }
+
+  .hrd-summary-card {
+    padding: 1rem 1.125rem;
+    border: 1px solid var(--lucent-border);
+    border-radius: 0.875rem;
+    background: var(--lucent-bg);
+    box-shadow: 0 3px 10px rgba(30, 48, 61, 0.035);
+  }
+
+  .hrd-summary-card-label {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 650;
+  }
+
+  .hrd-summary-card-value {
+    display: block;
+    margin-top: 0.3rem;
+    color: var(--text-main);
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  .hrd-workspace .ui-control,
+  .hrd-workspace .ui-button-primary,
+  .hrd-workspace .ui-button-secondary,
+  .hrd-workspace .ui-button-danger {
+    border-radius: 0.75rem;
+  }
+
+  .hrd-workspace .ui-table thead {
+    background-color: #f5f8fa;
+  }
+
+  .dark .hrd-workspace .ui-table thead {
+    background-color: #1a2a35;
+  }
+
+  .hrd-workspace .ui-table tbody tr {
+    transition: background-color 150ms ease;
+  }
+
+  .hrd-workspace .ui-table tbody tr:hover {
+    background-color: rgba(var(--brand-emerald), 0.035);
+  }
+
+  .dark .hrd-workspace .ui-panel,
+  .dark .hrd-workspace .ui-table-shell,
+  .dark .hrd-summary-card {
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  }
+
+  .hrd-workspace [role="tablist"] [role="tab"][aria-selected="true"] {
+    border-color: transparent;
+    background-color: rgb(var(--brand-emerald));
+    color: #fff;
+  }
+
+  .hrd-dashboard-hero {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid #28546a;
+    background: linear-gradient(112deg, #193c56 0%, #205f76 65%, #267e83 100%);
+    box-shadow: 0 14px 28px rgba(24, 57, 91, 0.15);
+  }
+
+  .hrd-dashboard-hero::after {
+    position: absolute;
+    top: -8rem;
+    right: 3%;
+    width: 18rem;
+    height: 18rem;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 9999px;
+    box-shadow: 0 0 0 1.4rem rgba(255, 255, 255, 0.035), 0 0 0 3rem rgba(255, 255, 255, 0.025);
+    content: "";
+    pointer-events: none;
+  }
+
+  .hrd-workspace .admin-quick-link {
+    min-height: 6rem;
+    align-items: center;
+    border-radius: 1rem;
+    box-shadow: 0 3px 10px rgba(30, 48, 61, 0.035);
+  }
+
+  .hrd-workspace .admin-quick-link:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 18px rgba(30, 48, 61, 0.08);
+  }
+
+  .hrd-workspace .admin-quick-link-icon {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 0.875rem;
+  }
   
   .ui-control {
     @apply lucent-input;

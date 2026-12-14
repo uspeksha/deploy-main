@@ -556,508 +556,508 @@ class ApprovalController extends Controller
             $this->ensureDecisionApprover($absensi);
             User::query()->whereKey($absensi->user_id)->lockForUpdate()->first();
 
-        if (! in_array(
-            strtolower((string) ($absensi->hrd_approval_status ?? $absensi->status_approval)),
-            ['pending', 'menunggu', 'waiting'],
-            true,
-        )) {
-            return back()->with('error', 'Pengajuan sudah diproses sebelumnya.');
-        }
-        abort_if((int) $absensi->user_id === (int) auth()->id(), 403, 'HRD tidak dapat memproses pengajuannya sendiri.');
+            if (! in_array(
+                strtolower((string) ($absensi->hrd_approval_status ?? $absensi->status_approval)),
+                ['pending', 'menunggu', 'waiting'],
+                true,
+            )) {
+                return back()->with('error', 'Pengajuan sudah diproses sebelumnya.');
+            }
+            abort_if((int) $absensi->user_id === (int) auth()->id(), 403, 'HRD tidak dapat memproses pengajuannya sendiri.');
 
-        if ($action === 'approve' && ! $this->hasValidOvertimeInterval($absensi)) {
-            return back()->with(
-                'error',
-                'Pengajuan lembur tidak dapat disetujui karena jam selesai harus setelah jam mulai.',
-            );
-        }
+            if ($action === 'approve' && ! $this->hasValidOvertimeInterval($absensi)) {
+                return back()->with(
+                    'error',
+                    'Pengajuan lembur tidak dapat disetujui karena jam selesai harus setelah jam mulai.',
+                );
+            }
 
-        if ($action === 'approve' && ($leaveError = $this->annualLeaveApprovalError($absensi))) {
-            return back()->with('error', $leaveError);
-        }
+            if ($action === 'approve' && ($leaveError = $this->annualLeaveApprovalError($absensi))) {
+                return back()->with('error', $leaveError);
+            }
 
-        $currentApprover = auth()->user()->role === 'admin' ? 'Admin' : 'HRD';
-        $workflowKey = 'hrd';
+            $currentApprover = auth()->user()->role === 'admin' ? 'Admin' : 'HRD';
+            $workflowKey = 'hrd';
 
-        $workflowStatus = ['hrd' => 'pending'];
+            $workflowStatus = ['hrd' => 'pending'];
 
-        $submissionType = $absensi->tipe ?? 'absensi';
-        $targetPageMap = [
-            'lembur' => '/lembur_detail',
-            'sakit' => '/sakit_detail',
-            'izin' => '/izin_detail',
-            'absensi' => '/absensi_detail',
-        ];
-        $targetPage = $targetPageMap[$submissionType] ?? '/absensi';
+            $submissionType = $absensi->tipe ?? 'absensi';
+            $targetPageMap = [
+                'lembur' => '/lembur_detail',
+                'sakit' => '/sakit_detail',
+                'izin' => '/izin_detail',
+                'absensi' => '/absensi_detail',
+            ];
+            $targetPage = $targetPageMap[$submissionType] ?? '/absensi';
 
-        // =====================================================
-        // 🟥 REJECT ACTION
-        // =====================================================
-        if ($action === 'reject') {
-            $request->validate(['catatan_admin' => 'required|min:5']);
-            $workflowStatus[$workflowKey] = 'rejected';
-            $rejectedBy = $workflowKey;
-            $resubmitLevel = $this->determineResubmitLevel($rejectedBy, $workflowStatus);
-            $resetWorkflow = $this->resetWorkflowFromLevel($workflowStatus, $resubmitLevel, $absensi->user->work_location ?? 'office');
+            // =====================================================
+            // 🟥 REJECT ACTION
+            // =====================================================
+            if ($action === 'reject') {
+                $request->validate(['catatan_admin' => 'required|min:5']);
+                $workflowStatus[$workflowKey] = 'rejected';
+                $rejectedBy = $workflowKey;
+                $resubmitLevel = $this->determineResubmitLevel($rejectedBy, $workflowStatus);
+                $resetWorkflow = $this->resetWorkflowFromLevel($workflowStatus, $resubmitLevel, $absensi->user->work_location ?? 'office');
 
-            // ✅ CEK APAKAH INI IZIN/SAKIT (GAK ADA GAJI)
-            $isLeaveType = in_array(strtolower($absensi->status ?? ''), ['izin', 'sakit']) ||
-                           in_array(strtolower($absensi->tipe ?? ''), ['izin', 'sakit']);
+                // ✅ CEK APAKAH INI IZIN/SAKIT (GAK ADA GAJI)
+                $isLeaveType = in_array(strtolower($absensi->status ?? ''), ['izin', 'sakit']) ||
+                               in_array(strtolower($absensi->tipe ?? ''), ['izin', 'sakit']);
 
-            Log::info('🔍 [REJECT] Processing rejection', [
-                'id' => $absensi->id,
-                'tipe' => $absensi->tipe,
-                'status' => $absensi->status,
-                'is_leave_type' => $isLeaveType,
-            ]);
+                Log::info('🔍 [REJECT] Processing rejection', [
+                    'id' => $absensi->id,
+                    'tipe' => $absensi->tipe,
+                    'status' => $absensi->status,
+                    'is_leave_type' => $isLeaveType,
+                ]);
 
-            // ✅ HITUNG GAJI BERDASARKAN TIPE
-            if ($isLeaveType) {
-                // IZIN/SAKIT → Gak ada gaji
-                $finalSalary = 0;
-                $baseSalary = 0;
-                $latePenalty = 0;
+                // ✅ HITUNG GAJI BERDASARKAN TIPE
+                if ($isLeaveType) {
+                    // IZIN/SAKIT → Gak ada gaji
+                    $finalSalary = 0;
+                    $baseSalary = 0;
+                    $latePenalty = 0;
 
-                Log::info('💰 [REJECT] Leave type - No salary');
-
-            } else {
-                // HADIR/LEMBUR → Ada gaji pokok, tapi lembur gak masuk
-
-                // Pastikan base_salary udah ada (kalo belum, hitung dulu)
-                if ($absensi->base_salary === null) {
-                    $salaryData = Absensi::calculateSalary(
-                        $absensi->late_minutes ?? 0,
-                        $absensi->status,
-                        null, // Bukan lembur
-                        $absensi->is_weekend_overtime ?? false,
-                        $absensi->check_in_at,
-                        $absensi->check_out_at,
-                        $absensi->user->kategori_absensi,
-                        $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
-                        $absensi->user->dailyRateAt($absensi->check_in_at),
-                    );
-
-                    $baseSalary = $salaryData['base_salary'];
-                    $latePenalty = $salaryData['late_penalty'];
-
-                    Log::info('💰 [REJECT] Calculated base salary', [
-                        'base_salary' => $baseSalary,
-                        'late_penalty' => $latePenalty,
-                    ]);
+                    Log::info('💰 [REJECT] Leave type - No salary');
 
                 } else {
-                    // Udah ada, pake yang ada
-                    $baseSalary = $absensi->base_salary;
-                    $latePenalty = $absensi->late_penalty ?? 0;
+                    // HADIR/LEMBUR → Ada gaji pokok, tapi lembur gak masuk
 
-                    Log::info('💰 [REJECT] Using existing base salary', [
-                        'base_salary' => $baseSalary,
-                        'late_penalty' => $latePenalty,
-                    ]);
-                }
-
-                // FINAL SALARY = Gaji Pokok - Potongan (TANPA LEMBUR)
-                $finalSalary = $baseSalary - $latePenalty;
-
-                Log::info('💰 [REJECT] Final salary (no overtime)', [
-                    'final_salary' => $finalSalary,
-                ]);
-            }
-
-            // ✅ UPDATE DATABASE
-            $absensi->forceFill([
-                'status_approval' => 'rejected',
-                'hrd_approval_status' => 'rejected',
-                'approved_by' => null,
-                'approved_at' => null,
-                'catatan_admin' => $request->catatan_admin,
-                'rejected_by' => $rejectedBy,
-                'rejected_at' => now(),
-                'workflow_status' => $resetWorkflow,
-                'current_approval_level' => $resubmitLevel,
-
-                // ✅ ACTIVITY LOG
-                // Log penolakan absensi
-
-                // ✅ RESET LEMBUR (karena lembur ditolak)
-                'overtime_minutes' => 0,
-                'overtime_pay' => 0,
-
-                // ✅ TETEP KASIH GAJI POKOK (kalo bukan izin/sakit)
-                'base_salary' => $baseSalary,
-                'late_penalty' => $latePenalty,
-                'final_salary' => $finalSalary, // ✅ Gaji pokok - potongan (tanpa lembur)
-            ])->save();
-
-            ActivityLog::log('Reject Pengajuan', "Pengajuan ID: {$absensi->id} dari {$absensi->user->name}", "Alasan: {$request->catatan_admin}");
-
-            Log::info('✅ [REJECT] Updated main record', [
-                'id' => $absensi->id,
-                'final_salary' => $finalSalary,
-            ]);
-
-            // ✅ UPDATE CHILDREN (kalo ada)
-            if ($absensi->children()->exists()) {
-                $absensi->children()->update([
-                    'status_approval' => 'rejected',
-                    'hrd_approval_status' => 'rejected',
-                    'approved_by' => null,
-                    'workflow_status' => $resetWorkflow,
-                    'current_approval_level' => $resubmitLevel,
-                    'rejected_by' => $rejectedBy,
-                    'rejected_at' => now(),
-                    'catatan_admin' => $request->catatan_admin,
-                    'approved_at' => null,
-                    'overtime_minutes' => 0,
-                    'overtime_pay' => 0,
-                    'base_salary' => $baseSalary,
-                    'late_penalty' => $latePenalty,
-                    'final_salary' => $finalSalary,
-                ]);
-
-                Log::info('✅ Synced REJECT status to '.$absensi->children()->count().' child records');
-            }
-
-            $this->recordApprovalLog($absensi, 'rejected', $request->input('catatan_admin'));
-
-            // ✅ NOTIFIKASI
-            $this->createApprovalNotification([
-                'user_id' => $absensi->user_id,
-                'title' => 'Pengajuan '.ucfirst($submissionType).' Ditolak ❌',
-                'message' => "Pengajuan kamu ditolak oleh $currentApprover. Alasan: ".$request->catatan_admin,
-                'type' => "{$submissionType}_rejected",
-                'target_page' => $targetPage,
-                'target_id' => $absensi->id,
-            ]);
-
-            return back()->with('success', 'Pengajuan ditolak. Gaji pokok tetap dihitung.');
-        }
-
-        // =====================================================
-        // ✅ APPROVE ACTION
-        // =====================================================
-        if ($action === 'approve') {
-            $workflowStatus[$workflowKey] = 'approved';
-
-            // HRD is the only approval level.
-
-            // 🆕 INTEGRASI KOREKSI ABSENSI
-            if ($absensi->tipe === 'koreksi lupa absen') {
-                DB::transaction(function () use ($absensi, $workflowStatus, $currentApprover) {
-                    $updateData = [
-                        'status' => 'hadir',
-                        'tipe' => 'normal',
-                        'status_approval' => 'approved',
-                        'hrd_approval_status' => 'approved',
-                        'approved_by' => auth()->id(),
-                        'approved_at' => now(),
-                        'workflow_status' => $workflowStatus,
-                        'rejected_by' => null,
-                        'rejected_at' => null,
-                    ];
-
-                    if ($absensi->user->employment_type === 'organik') {
-                        $updateData['base_salary'] = 0;
-                        $updateData['final_salary'] = 0;
-                    } else {
-                        $salaryData = Absensi::calculateSalary(
-                            0,
-                            'hadir',
-                            'normal',
-                            Absensi::isWeekend($absensi->check_in_at),
-                            $absensi->check_in_at,
-                            $absensi->check_out_at,
-                            $absensi->user->employment_type,
-                            $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
-                            $absensi->user->dailyRateAt($absensi->check_in_at),
-                        );
-                        $updateData['base_salary'] = $salaryData['base_salary'];
-                        $updateData['final_salary'] = $salaryData['final_salary'];
-                    }
-
-                    $absensi->update($updateData);
-
-                    $this->createApprovalNotification([
-                        'user_id' => $absensi->user_id,
-                        'title' => 'Pengajuan Koreksi Disetujui ✅',
-                        'message' => "Pengajuan koreksi absen kamu telah disetujui oleh $currentApprover.",
-                        'type' => 'koreksi_approved',
-                        'target_page' => '/absensi',
-                        'target_id' => $absensi->id,
-                    ]);
-
-                    ActivityLog::log('Approve Koreksi Final', "Koreksi ID: {$absensi->id} dari {$absensi->user->name}", "Persetujuan final oleh: {$currentApprover}");
-                });
-
-                $this->recordApprovalLog($absensi, 'approved', $request->input('catatan_admin'));
-
-                return back()->with('success', 'Koreksi berhasil disetujui.');
-            }
-
-            // 🔥 FIX: CEK APAKAH INI IZIN/SAKIT (BUKAN LEMBUR/HADIR)
-            $isLeaveType = in_array(strtolower($absensi->status ?? ''), ['izin', 'sakit']) ||
-                           in_array(strtolower($absensi->tipe ?? ''), ['izin', 'sakit']);
-
-            Log::info('🔍 [APPROVAL] Processing final approval', [
-                'id' => $absensi->id,
-                'tipe' => $absensi->tipe,
-                'status' => $absensi->status,
-                'is_leave_type' => $isLeaveType,
-                'has_children' => $absensi->children()->exists(),
-            ]);
-
-            // 🔥 FIX: JANGAN HITUNG GAJI UNTUK IZIN/SAKIT
-            // 🔥 MODIFIKASI FINAL APPROVAL UNTUK IZIN/SAKIT 🔥
-            if ($isLeaveType) {
-                Log::info('⏭️ [FINAL APPROVAL] Leave type processing');
-
-                DB::transaction(function () use ($absensi, $workflowStatus, $currentApprover, $submissionType, $targetPage) {
-                    // 1. UPDATE DATA UTAMA (PARENT)
-                    $updateData = [
-                        'status_approval' => 'approved',
-                        'hrd_approval_status' => 'approved',
-                        'approved_by' => auth()->id(),
-                        'approved_at' => now(),
-                        'workflow_status' => $workflowStatus,
-                        'rejected_by' => null,
-                        'rejected_at' => null,
-                        'overtime_minutes' => 0,
-                        'overtime_pay' => 0,
-                        'base_salary' => 0,
-                        'late_penalty' => 0,
-                        'final_salary' => 0,
-                    ];
-
-                    // 🆕 LOGIKA IZIN SETENGAH HARI
-                    if ($absensi->jam_pulang_rencana) {
-                        $checkInDate = Carbon::parse($absensi->check_in_at)->format('Y-m-d');
-                        $checkOutDateTime = Carbon::parse($checkInDate.' '.$absensi->jam_pulang_rencana);
-                        $updateData['check_out_at'] = $checkOutDateTime;
-
-                        // Hitung gaji ulang karena jam pulang berubah
+                    // Pastikan base_salary udah ada (kalo belum, hitung dulu)
+                    if ($absensi->base_salary === null) {
                         $salaryData = Absensi::calculateSalary(
                             $absensi->late_minutes ?? 0,
-                            'hadir', // Anggap hadir karena kerja setengah hari
-                            null,
+                            $absensi->status,
+                            null, // Bukan lembur
                             $absensi->is_weekend_overtime ?? false,
                             $absensi->check_in_at,
-                            $checkOutDateTime,
+                            $absensi->check_out_at,
                             $absensi->user->kategori_absensi,
                             $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
                             $absensi->user->dailyRateAt($absensi->check_in_at),
                         );
 
-                        $updateData['status'] = 'hadir'; // Ubah status jadi hadir tapi durasi kurang
-                        $updateData['base_salary'] = $salaryData['base_salary'];
-                        $updateData['late_penalty'] = $salaryData['late_penalty'];
-                        $updateData['final_salary'] = $salaryData['final_salary'];
-                    }
+                        $baseSalary = $salaryData['base_salary'];
+                        $latePenalty = $salaryData['late_penalty'];
 
-                    $absensi->update($updateData);
-
-                    $user = User::find($absensi->user_id);
-
-                    if ($user && $absensi->parent_id === null && $absensi->hari_potong_cuti > 0) {
-                        $hariCuti = $absensi->hari_potong_cuti;
-
-                        $user->update([
-                            'sisa_cuti' => max(0, $user->sisa_cuti - $hariCuti),
-                            'total_cuti_diambil' => $user->total_cuti_diambil + $hariCuti,
+                        Log::info('💰 [REJECT] Calculated base salary', [
+                            'base_salary' => $baseSalary,
+                            'late_penalty' => $latePenalty,
                         ]);
-                        Log::info('✅ [CUTI] Berhasil potong saldo saat approve', [
-                            'user' => $user->name,
-                            'hari_potong' => $hariCuti,
-                            'hari_unpaid' => $absensi->hari_unpaid,
-                            'sisa_cuti_sekarang' => $user->fresh()->sisa_cuti,
-                        ]);
+
                     } else {
-                        Log::info('⏭️ [CUTI] Skip potong — bukan parent atau tidak ada hari yang dipotong.');
+                        // Udah ada, pake yang ada
+                        $baseSalary = $absensi->base_salary;
+                        $latePenalty = $absensi->late_penalty ?? 0;
+
+                        Log::info('💰 [REJECT] Using existing base salary', [
+                            'base_salary' => $baseSalary,
+                            'late_penalty' => $latePenalty,
+                        ]);
                     }
 
-                    // 3. UPDATE SEMUA ANAKNYA (CHILD RECORDS) JIKA MULTI-DAY
-                    if ($absensi->children()->exists()) {
-                        $absensi->children()->update([
+                    // FINAL SALARY = Gaji Pokok - Potongan (TANPA LEMBUR)
+                    $finalSalary = $baseSalary - $latePenalty;
+
+                    Log::info('💰 [REJECT] Final salary (no overtime)', [
+                        'final_salary' => $finalSalary,
+                    ]);
+                }
+
+                // ✅ UPDATE DATABASE
+                $absensi->forceFill([
+                    'status_approval' => 'rejected',
+                    'hrd_approval_status' => 'rejected',
+                    'approved_by' => null,
+                    'approved_at' => null,
+                    'catatan_admin' => $request->catatan_admin,
+                    'rejected_by' => $rejectedBy,
+                    'rejected_at' => now(),
+                    'workflow_status' => $resetWorkflow,
+                    'current_approval_level' => $resubmitLevel,
+
+                    // ✅ ACTIVITY LOG
+                    // Log penolakan absensi
+
+                    // ✅ RESET LEMBUR (karena lembur ditolak)
+                    'overtime_minutes' => 0,
+                    'overtime_pay' => 0,
+
+                    // ✅ TETEP KASIH GAJI POKOK (kalo bukan izin/sakit)
+                    'base_salary' => $baseSalary,
+                    'late_penalty' => $latePenalty,
+                    'final_salary' => $finalSalary, // ✅ Gaji pokok - potongan (tanpa lembur)
+                ])->save();
+
+                ActivityLog::log('Reject Pengajuan', "Pengajuan ID: {$absensi->id} dari {$absensi->user->name}", "Alasan: {$request->catatan_admin}");
+
+                Log::info('✅ [REJECT] Updated main record', [
+                    'id' => $absensi->id,
+                    'final_salary' => $finalSalary,
+                ]);
+
+                // ✅ UPDATE CHILDREN (kalo ada)
+                if ($absensi->children()->exists()) {
+                    $absensi->children()->update([
+                        'status_approval' => 'rejected',
+                        'hrd_approval_status' => 'rejected',
+                        'approved_by' => null,
+                        'workflow_status' => $resetWorkflow,
+                        'current_approval_level' => $resubmitLevel,
+                        'rejected_by' => $rejectedBy,
+                        'rejected_at' => now(),
+                        'catatan_admin' => $request->catatan_admin,
+                        'approved_at' => null,
+                        'overtime_minutes' => 0,
+                        'overtime_pay' => 0,
+                        'base_salary' => $baseSalary,
+                        'late_penalty' => $latePenalty,
+                        'final_salary' => $finalSalary,
+                    ]);
+
+                    Log::info('✅ Synced REJECT status to '.$absensi->children()->count().' child records');
+                }
+
+                $this->recordApprovalLog($absensi, 'rejected', $request->input('catatan_admin'));
+
+                // ✅ NOTIFIKASI
+                $this->createApprovalNotification([
+                    'user_id' => $absensi->user_id,
+                    'title' => 'Pengajuan '.ucfirst($submissionType).' Ditolak ❌',
+                    'message' => "Pengajuan kamu ditolak oleh $currentApprover. Alasan: ".$request->catatan_admin,
+                    'type' => "{$submissionType}_rejected",
+                    'target_page' => $targetPage,
+                    'target_id' => $absensi->id,
+                ]);
+
+                return back()->with('success', 'Pengajuan ditolak. Gaji pokok tetap dihitung.');
+            }
+
+            // =====================================================
+            // ✅ APPROVE ACTION
+            // =====================================================
+            if ($action === 'approve') {
+                $workflowStatus[$workflowKey] = 'approved';
+
+                // HRD is the only approval level.
+
+                // 🆕 INTEGRASI KOREKSI ABSENSI
+                if ($absensi->tipe === 'koreksi lupa absen') {
+                    DB::transaction(function () use ($absensi, $workflowStatus, $currentApprover) {
+                        $updateData = [
+                            'status' => 'hadir',
+                            'tipe' => 'normal',
                             'status_approval' => 'approved',
                             'hrd_approval_status' => 'approved',
                             'approved_by' => auth()->id(),
-                            'workflow_status' => $workflowStatus,
-                            'current_approval_level' => $absensi->current_approval_level,
                             'approved_at' => now(),
+                            'workflow_status' => $workflowStatus,
                             'rejected_by' => null,
                             'rejected_at' => null,
+                        ];
+
+                        if ($absensi->user->employment_type === 'organik') {
+                            $updateData['base_salary'] = 0;
+                            $updateData['final_salary'] = 0;
+                        } else {
+                            $salaryData = Absensi::calculateSalary(
+                                0,
+                                'hadir',
+                                'normal',
+                                Absensi::isWeekend($absensi->check_in_at),
+                                $absensi->check_in_at,
+                                $absensi->check_out_at,
+                                $absensi->user->employment_type,
+                                $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
+                                $absensi->user->dailyRateAt($absensi->check_in_at),
+                            );
+                            $updateData['base_salary'] = $salaryData['base_salary'];
+                            $updateData['final_salary'] = $salaryData['final_salary'];
+                        }
+
+                        $absensi->update($updateData);
+
+                        $this->createApprovalNotification([
+                            'user_id' => $absensi->user_id,
+                            'title' => 'Pengajuan Koreksi Disetujui ✅',
+                            'message' => "Pengajuan koreksi absen kamu telah disetujui oleh $currentApprover.",
+                            'type' => 'koreksi_approved',
+                            'target_page' => '/absensi',
+                            'target_id' => $absensi->id,
+                        ]);
+
+                        ActivityLog::log('Approve Koreksi Final', "Koreksi ID: {$absensi->id} dari {$absensi->user->name}", "Persetujuan final oleh: {$currentApprover}");
+                    });
+
+                    $this->recordApprovalLog($absensi, 'approved', $request->input('catatan_admin'));
+
+                    return back()->with('success', 'Koreksi berhasil disetujui.');
+                }
+
+                // 🔥 FIX: CEK APAKAH INI IZIN/SAKIT (BUKAN LEMBUR/HADIR)
+                $isLeaveType = in_array(strtolower($absensi->status ?? ''), ['izin', 'sakit']) ||
+                               in_array(strtolower($absensi->tipe ?? ''), ['izin', 'sakit']);
+
+                Log::info('🔍 [APPROVAL] Processing final approval', [
+                    'id' => $absensi->id,
+                    'tipe' => $absensi->tipe,
+                    'status' => $absensi->status,
+                    'is_leave_type' => $isLeaveType,
+                    'has_children' => $absensi->children()->exists(),
+                ]);
+
+                // 🔥 FIX: JANGAN HITUNG GAJI UNTUK IZIN/SAKIT
+                // 🔥 MODIFIKASI FINAL APPROVAL UNTUK IZIN/SAKIT 🔥
+                if ($isLeaveType) {
+                    Log::info('⏭️ [FINAL APPROVAL] Leave type processing');
+
+                    DB::transaction(function () use ($absensi, $workflowStatus, $currentApprover, $submissionType, $targetPage) {
+                        // 1. UPDATE DATA UTAMA (PARENT)
+                        $updateData = [
+                            'status_approval' => 'approved',
+                            'hrd_approval_status' => 'approved',
+                            'approved_by' => auth()->id(),
+                            'approved_at' => now(),
+                            'workflow_status' => $workflowStatus,
+                            'rejected_by' => null,
+                            'rejected_at' => null,
+                            'overtime_minutes' => 0,
+                            'overtime_pay' => 0,
                             'base_salary' => 0,
                             'late_penalty' => 0,
                             'final_salary' => 0,
+                        ];
+
+                        // 🆕 LOGIKA IZIN SETENGAH HARI
+                        if ($absensi->jam_pulang_rencana) {
+                            $checkInDate = Carbon::parse($absensi->check_in_at)->format('Y-m-d');
+                            $checkOutDateTime = Carbon::parse($checkInDate.' '.$absensi->jam_pulang_rencana);
+                            $updateData['check_out_at'] = $checkOutDateTime;
+
+                            // Hitung gaji ulang karena jam pulang berubah
+                            $salaryData = Absensi::calculateSalary(
+                                $absensi->late_minutes ?? 0,
+                                'hadir', // Anggap hadir karena kerja setengah hari
+                                null,
+                                $absensi->is_weekend_overtime ?? false,
+                                $absensi->check_in_at,
+                                $checkOutDateTime,
+                                $absensi->user->kategori_absensi,
+                                $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
+                                $absensi->user->dailyRateAt($absensi->check_in_at),
+                            );
+
+                            $updateData['status'] = 'hadir'; // Ubah status jadi hadir tapi durasi kurang
+                            $updateData['base_salary'] = $salaryData['base_salary'];
+                            $updateData['late_penalty'] = $salaryData['late_penalty'];
+                            $updateData['final_salary'] = $salaryData['final_salary'];
+                        }
+
+                        $absensi->update($updateData);
+
+                        $user = User::find($absensi->user_id);
+
+                        if ($user && $absensi->parent_id === null && $absensi->hari_potong_cuti > 0) {
+                            $hariCuti = $absensi->hari_potong_cuti;
+
+                            $user->update([
+                                'sisa_cuti' => max(0, $user->sisa_cuti - $hariCuti),
+                                'total_cuti_diambil' => $user->total_cuti_diambil + $hariCuti,
+                            ]);
+                            Log::info('✅ [CUTI] Berhasil potong saldo saat approve', [
+                                'user' => $user->name,
+                                'hari_potong' => $hariCuti,
+                                'hari_unpaid' => $absensi->hari_unpaid,
+                                'sisa_cuti_sekarang' => $user->fresh()->sisa_cuti,
+                            ]);
+                        } else {
+                            Log::info('⏭️ [CUTI] Skip potong — bukan parent atau tidak ada hari yang dipotong.');
+                        }
+
+                        // 3. UPDATE SEMUA ANAKNYA (CHILD RECORDS) JIKA MULTI-DAY
+                        if ($absensi->children()->exists()) {
+                            $absensi->children()->update([
+                                'status_approval' => 'approved',
+                                'hrd_approval_status' => 'approved',
+                                'approved_by' => auth()->id(),
+                                'workflow_status' => $workflowStatus,
+                                'current_approval_level' => $absensi->current_approval_level,
+                                'approved_at' => now(),
+                                'rejected_by' => null,
+                                'rejected_at' => null,
+                                'base_salary' => 0,
+                                'late_penalty' => 0,
+                                'final_salary' => 0,
+                            ]);
+                            Log::info('✅ [SYNC] Anak record ikut di-approve');
+                        }
+
+                        // 4. KIRIM NOTIFIKASI KE USER
+                        $this->createApprovalNotification([
+                            'user_id' => $absensi->user_id,
+                            'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
+                            'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
+                            'type' => "{$submissionType}_approved",
+                            'target_page' => $targetPage,
+                            'target_id' => $absensi->id,
                         ]);
-                        Log::info('✅ [SYNC] Anak record ikut di-approve');
+
+                        ActivityLog::log('Approve Pengajuan Final', "Pengajuan ID: {$absensi->id} dari {$absensi->user->name}", "Persetujuan final oleh: {$currentApprover}");
+                    });
+
+                } else {
+
+                    // Detect kategori
+                    $idKaryawan = $absensi->user->id_karyawan ?? '';
+                    $kategori = strtolower($absensi->user->employment_type ?? 'organik');
+                    if (strpos($idKaryawan, 'CS-AMB') === 0) {
+                        $kategori = 'borongan';
+                    } elseif (strpos($idKaryawan, 'MG-AMB') === 0) {
+                        $kategori = 'magang';
+                    } elseif (strpos($idKaryawan, 'AMB') === 0) {
+                        $kategori = 'freelance';
                     }
 
-                    // 4. KIRIM NOTIFIKASI KE USER
-                    $this->createApprovalNotification([
-                        'user_id' => $absensi->user_id,
-                        'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
-                        'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
-                        'type' => "{$submissionType}_approved",
-                        'target_page' => $targetPage,
-                        'target_id' => $absensi->id,
-                    ]);
-
-                    ActivityLog::log('Approve Pengajuan Final', "Pengajuan ID: {$absensi->id} dari {$absensi->user->name}", "Persetujuan final oleh: {$currentApprover}");
-                });
-
-            } else {
-
-                // Detect kategori
-                $idKaryawan = $absensi->user->id_karyawan ?? '';
-                $kategori = strtolower($absensi->user->employment_type ?? 'organik');
-                if (strpos($idKaryawan, 'CS-AMB') === 0) {
-                    $kategori = 'borongan';
-                } elseif (strpos($idKaryawan, 'MG-AMB') === 0) {
-                    $kategori = 'magang';
-                } elseif (strpos($idKaryawan, 'AMB') === 0) {
-                    $kategori = 'freelance';
-                }
-
-                // Pastikan base_salary & late_penalty ada
-                if ($absensi->base_salary === null) {
-                    $salaryData = Absensi::calculateSalary(
-                        $absensi->late_minutes ?? 0,
-                        $absensi->status,
-                        $absensi->tipe,
-                        false,
-                        $absensi->check_in_at,
-                        $absensi->check_out_at,
-                        $kategori,
-                        $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
-                        $absensi->user->dailyRateAt($absensi->check_in_at),
-                    );
-                    $absensi->base_salary = $salaryData['base_salary'];
-                    $absensi->late_penalty = $salaryData['late_penalty'];
-                    $absensi->save();
-                    $absensi->refresh();
-                }
-
-                $overtimeMinutes = 0;
-                $overtimePay = 0;
-
-                // HITUNG LEMBUR (hanya untuk tipe lembur yang punya data jam)
-                if (strtolower($absensi->tipe ?? '') === 'lembur' && $absensi->lembur_start && $absensi->lembur_end) {
-                    try {
-                        $overtimeData = Absensi::calculateOvertimeFromInput(
-                            $absensi->lembur_start,
-                            $absensi->lembur_end,
-                            (bool) $absensi->lembur_rest,
-                            (bool) $absensi->is_weekend_overtime
+                    // Pastikan base_salary & late_penalty ada
+                    if ($absensi->base_salary === null) {
+                        $salaryData = Absensi::calculateSalary(
+                            $absensi->late_minutes ?? 0,
+                            $absensi->status,
+                            $absensi->tipe,
+                            false,
+                            $absensi->check_in_at,
+                            $absensi->check_out_at,
+                            $kategori,
+                            $absensi->catatan_admin === 'AUTO_CHECKOUT_LUPA_ABSEN',
+                            $absensi->user->dailyRateAt($absensi->check_in_at),
                         );
-
-                        $overtimeMinutes = $overtimeData['minutes'];
-                        $overtimePay = $overtimeData['pay'];
-
-                        Log::info('✅ [OVERTIME] Calculated', [
-                            'minutes' => $overtimeMinutes,
-                            'pay' => $overtimePay,
-                        ]);
-
-                    } catch (\Exception $e) {
-                        Log::error('❌ Gagal kalkulasi lembur saat approval', [
-                            'absensi_id' => $absensi->id,
-                            'error' => $e->getMessage(),
-                        ]);
-                        $overtimeMinutes = 0;
-                        $overtimePay = 0;
+                        $absensi->base_salary = $salaryData['base_salary'];
+                        $absensi->late_penalty = $salaryData['late_penalty'];
+                        $absensi->save();
+                        $absensi->refresh();
                     }
-                }
 
-                // HITUNG FINAL SALARY
-                $gajiPokok = $absensi->base_salary ?? 0;
-                $potongan = $absensi->late_penalty ?? 0;
-                $newFinalSalary = ($gajiPokok - $potongan) + $overtimePay;
+                    $overtimeMinutes = 0;
+                    $overtimePay = 0;
 
-                Log::info('💰 [SALARY] Calculation', [
-                    'base' => $gajiPokok,
-                    'penalty' => $potongan,
-                    'overtime' => $overtimePay,
-                    'final' => $newFinalSalary,
-                ]);
+                    // HITUNG LEMBUR (hanya untuk tipe lembur yang punya data jam)
+                    if (strtolower($absensi->tipe ?? '') === 'lembur' && $absensi->lembur_start && $absensi->lembur_end) {
+                        try {
+                            $overtimeData = Absensi::calculateOvertimeFromInput(
+                                $absensi->lembur_start,
+                                $absensi->lembur_end,
+                                (bool) $absensi->lembur_rest,
+                                (bool) $absensi->is_weekend_overtime
+                            );
 
-                DB::transaction(function () use ($absensi, $workflowStatus, $overtimeMinutes, $overtimePay, $newFinalSalary, $currentApprover, $submissionType, $targetPage) {
+                            $overtimeMinutes = $overtimeData['minutes'];
+                            $overtimePay = $overtimeData['pay'];
 
-                    // 🔥 FIX: JIKA INI RECORD ANAK, UPDATE DATA KE PARENT
-                    if ($absensi->parent_id) {
-                        $parent = Absensi::find($absensi->parent_id);
-                        if ($parent) {
-                            // Jika anak adalah 'telat', reset parent's late_minutes ke 0 DAN JAM MASUK KE 08:00
-                            if ($absensi->tipe === 'telat') {
-                                $checkInDate = Carbon::parse($parent->check_in_at)->format('Y-m-d');
-                                $parent->update([
-                                    'check_in_at' => $checkInDate.' 08:00:00', // <--- Pindah ke parent!
-                                    'late_minutes' => 0,
-                                    'late_penalty' => 0,
-                                    'final_salary' => $parent->base_salary + ($parent->overtime_pay ?? 0),
-                                ]);
-                            }
-                            // Jika anak adalah 'lembur', update parent's overtime
-                            if ($absensi->tipe === 'lembur') {
-                                $parent->update([
-                                    'overtime_minutes' => ($parent->overtime_minutes ?? 0) + $overtimeMinutes,
-                                    'overtime_pay' => ($parent->overtime_pay ?? 0) + $overtimePay,
-                                    'final_salary' => ($parent->base_salary ?? 0) - ($parent->late_penalty ?? 0) + (($parent->overtime_pay ?? 0) + $overtimePay),
-                                ]);
-                            }
+                            Log::info('✅ [OVERTIME] Calculated', [
+                                'minutes' => $overtimeMinutes,
+                                'pay' => $overtimePay,
+                            ]);
+
+                        } catch (\Exception $e) {
+                            Log::error('❌ Gagal kalkulasi lembur saat approval', [
+                                'absensi_id' => $absensi->id,
+                                'error' => $e->getMessage(),
+                            ]);
+                            $overtimeMinutes = 0;
+                            $overtimePay = 0;
                         }
                     }
 
-                    // ✅ KALAU TIPE TELAT DAN DIAPPROVE → STATUS APPROVED
-                    $updateData = [
-                        'status_approval' => 'approved',
-                        'hrd_approval_status' => 'approved',
-                        'approved_by' => auth()->id(),
-                        'approved_at' => now(),
-                        'workflow_status' => $workflowStatus,
-                        'rejected_by' => null,
-                        'rejected_at' => null,
-                        'overtime_minutes' => $overtimeMinutes,
-                        'overtime_pay' => $overtimePay,
-                        'final_salary' => $newFinalSalary,
-                    ];
+                    // HITUNG FINAL SALARY
+                    $gajiPokok = $absensi->base_salary ?? 0;
+                    $potongan = $absensi->late_penalty ?? 0;
+                    $newFinalSalary = ($gajiPokok - $potongan) + $overtimePay;
 
-                    if (strtolower($absensi->tipe ?? '') === 'telat') {
-                        // Tipe tetap telat di child, tapi parent sudah direset
-                        $updateData['tipe'] = 'telat';
+                    Log::info('💰 [SALARY] Calculation', [
+                        'base' => $gajiPokok,
+                        'penalty' => $potongan,
+                        'overtime' => $overtimePay,
+                        'final' => $newFinalSalary,
+                    ]);
 
-                        Log::info('✅ [TELAT APPROVED] Parent record updated', [
+                    DB::transaction(function () use ($absensi, $workflowStatus, $overtimeMinutes, $overtimePay, $newFinalSalary, $currentApprover, $submissionType, $targetPage) {
+
+                        // 🔥 FIX: JIKA INI RECORD ANAK, UPDATE DATA KE PARENT
+                        if ($absensi->parent_id) {
+                            $parent = Absensi::find($absensi->parent_id);
+                            if ($parent) {
+                                // Jika anak adalah 'telat', reset parent's late_minutes ke 0 DAN JAM MASUK KE 08:00
+                                if ($absensi->tipe === 'telat') {
+                                    $checkInDate = Carbon::parse($parent->check_in_at)->format('Y-m-d');
+                                    $parent->update([
+                                        'check_in_at' => $checkInDate.' 08:00:00', // <--- Pindah ke parent!
+                                        'late_minutes' => 0,
+                                        'late_penalty' => 0,
+                                        'final_salary' => $parent->base_salary + ($parent->overtime_pay ?? 0),
+                                    ]);
+                                }
+                                // Jika anak adalah 'lembur', update parent's overtime
+                                if ($absensi->tipe === 'lembur') {
+                                    $parent->update([
+                                        'overtime_minutes' => ($parent->overtime_minutes ?? 0) + $overtimeMinutes,
+                                        'overtime_pay' => ($parent->overtime_pay ?? 0) + $overtimePay,
+                                        'final_salary' => ($parent->base_salary ?? 0) - ($parent->late_penalty ?? 0) + (($parent->overtime_pay ?? 0) + $overtimePay),
+                                    ]);
+                                }
+                            }
+                        }
+
+                        // ✅ KALAU TIPE TELAT DAN DIAPPROVE → STATUS APPROVED
+                        $updateData = [
+                            'status_approval' => 'approved',
+                            'hrd_approval_status' => 'approved',
+                            'approved_by' => auth()->id(),
+                            'approved_at' => now(),
+                            'workflow_status' => $workflowStatus,
+                            'rejected_by' => null,
+                            'rejected_at' => null,
+                            'overtime_minutes' => $overtimeMinutes,
+                            'overtime_pay' => $overtimePay,
+                            'final_salary' => $newFinalSalary,
+                        ];
+
+                        if (strtolower($absensi->tipe ?? '') === 'telat') {
+                            // Tipe tetap telat di child, tapi parent sudah direset
+                            $updateData['tipe'] = 'telat';
+
+                            Log::info('✅ [TELAT APPROVED] Parent record updated', [
+                                'id' => $absensi->id,
+                                'parent_id' => $absensi->parent_id,
+                            ]);
+                        }
+
+                        $absensi->update($updateData);
+
+                        Log::info('✅ [APPROVED] Attendance/Overtime record updated', [
                             'id' => $absensi->id,
-                            'parent_id' => $absensi->parent_id,
+                            'final_salary' => $newFinalSalary,
                         ]);
-                    }
 
-                    $absensi->update($updateData);
+                        // Notifikasi
+                        $this->createApprovalNotification([
+                            'user_id' => $absensi->user_id,
+                            'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
+                            'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
+                            'type' => "{$submissionType}_approved",
+                            'target_page' => $targetPage,
+                            'target_id' => $absensi->id,
+                        ]);
 
-                    Log::info('✅ [APPROVED] Attendance/Overtime record updated', [
-                        'id' => $absensi->id,
-                        'final_salary' => $newFinalSalary,
-                    ]);
+                        ActivityLog::log('Approve Pengajuan Final', "Pengajuan ID: {$absensi->id} dari {$absensi->user->name} (Gaji Dihitung)", "Persetujuan final oleh: {$currentApprover}");
+                    });
+                }
 
-                    // Notifikasi
-                    $this->createApprovalNotification([
-                        'user_id' => $absensi->user_id,
-                        'title' => 'Pengajuan '.ucfirst($submissionType).' Disetujui ✅',
-                        'message' => "Pengajuan kamu telah disetujui penuh oleh $currentApprover.",
-                        'type' => "{$submissionType}_approved",
-                        'target_page' => $targetPage,
-                        'target_id' => $absensi->id,
-                    ]);
+                $this->recordApprovalLog($absensi, 'approved', $request->input('catatan_admin'));
 
-                    ActivityLog::log('Approve Pengajuan Final', "Pengajuan ID: {$absensi->id} dari {$absensi->user->name} (Gaji Dihitung)", "Persetujuan final oleh: {$currentApprover}");
-                });
+                return back()->with('success', 'Berhasil disetujui.');
             }
 
-            $this->recordApprovalLog($absensi, 'approved', $request->input('catatan_admin'));
-
-            return back()->with('success', 'Berhasil disetujui.');
-        }
-
-        return back()->with('error', 'Aksi tidak valid.');
+            return back()->with('error', 'Aksi tidak valid.');
         });
     }
 
@@ -1085,7 +1085,7 @@ class ApprovalController extends Controller
         $request->merge(['catatan_admin' => $note]);
         $this->handleAction($request, $absensi, $action);
         $fresh = $absensi->fresh();
-        $status = $fresh?->hrd_approval_status ?? $fresh?->status_approval;
+        $status = $fresh->hrd_approval_status ?? $fresh->status_approval;
         if ($status === $before || $status === 'pending') {
             return response()->json([
                 'success' => false,

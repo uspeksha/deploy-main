@@ -6,7 +6,7 @@
         </div>
     </x-slot>
 
-    <div class="ui-page space-y-8">
+    <div class="ui-page hrd-workspace space-y-8">
         @if (session('success'))
             <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200" role="status">
                 {{ session('success') }}
