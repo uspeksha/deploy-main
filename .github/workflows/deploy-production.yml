@@ -832,13 +832,6 @@ jobs:
           staging_container="$(docker create --entrypoint /bin/true "$RELEASE_IMAGE")"
           cleanup() {
             docker rm "$staging_container" >/dev/null
-            rm -f -- \
-              "$overlay_dir/dashboard.blade.php" \
-              "$overlay_dir/navigation.blade.php" \
-              "$overlay_dir/employee-management.blade.php" \
-              "$overlay_dir/app.css" \
-              "$overlay_dir/manifest.json"
-            rmdir "$overlay_dir"
           }
           trap cleanup EXIT
 
@@ -909,6 +902,39 @@ jobs:
             echo "Invalid HRD overlay upload path."
             exit 1
           fi
+          overlay_dir="$RUNNER_TEMP/followme-hrd-overlays"
+          transfer_succeeded=false
+          cleanup_transfer() {
+            local cleanup_failed=false
+            if ! rm -f -- \
+              "$overlay_dir/dashboard.blade.php" \
+              "$overlay_dir/navigation.blade.php" \
+              "$overlay_dir/employee-management.blade.php" \
+              "$overlay_dir/app.css" \
+              "$overlay_dir/manifest.json"; then
+              echo "Could not remove the local HRD overlay staging files."
+              cleanup_failed=true
+            fi
+            if [ -d "$overlay_dir" ] && ! rmdir "$overlay_dir"; then
+              echo "Could not remove the local HRD overlay staging directory."
+              cleanup_failed=true
+            fi
+            if [ "$transfer_succeeded" = false ] &&
+              ! ssh \
+                -i "$HOME/.ssh/production" \
+                -p "$PRODUCTION_SSH_PORT" \
+                -o BatchMode=yes \
+                -o StrictHostKeyChecking=yes \
+                -o IdentitiesOnly=yes \
+                "$PRODUCTION_USER@$PRODUCTION_HOST" \
+                "if [ -d '$HRD_OVERLAY_UPLOAD_DIR' ]; then rm -f -- '$HRD_OVERLAY_UPLOAD_DIR/dashboard.blade.php' '$HRD_OVERLAY_UPLOAD_DIR/navigation.blade.php' '$HRD_OVERLAY_UPLOAD_DIR/employee-management.blade.php' '$HRD_OVERLAY_UPLOAD_DIR/app.css'; rmdir '$HRD_OVERLAY_UPLOAD_DIR'; fi"; then
+              echo "Could not remove the partial remote HRD overlay upload."
+              cleanup_failed=true
+            fi
+            [ "$cleanup_failed" = false ]
+          }
+          trap cleanup_transfer EXIT
+
           ssh \
             -i "$HOME/.ssh/production" \
             -p "$PRODUCTION_SSH_PORT" \
@@ -918,7 +944,6 @@ jobs:
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
             "install -d -m 700 '$HRD_OVERLAY_UPLOAD_DIR'"
 
-          overlay_dir="$RUNNER_TEMP/followme-hrd-overlays"
           for attempt in 1 2 3; do
             if scp \
               -i "$HOME/.ssh/production" \
@@ -931,6 +956,7 @@ jobs:
               "$overlay_dir/employee-management.blade.php" \
               "$overlay_dir/app.css" \
               "$PRODUCTION_USER@$PRODUCTION_HOST:$HRD_OVERLAY_UPLOAD_DIR/"; then
+              transfer_succeeded=true
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
