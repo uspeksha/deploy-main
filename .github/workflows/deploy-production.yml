@@ -381,6 +381,13 @@ jobs:
           route_line="    Route::post('/periods/{period}/send-slips', [PayrollController::class, 'sendSlips'])->name('send-slips');"
           employee_route_anchor="    Route::put('/employees/{user}', [EmployeeController::class, 'update'])->name('admin.employees.update');"
           employee_role_route_line="    Route::patch('/employees/{user}/role', [EmployeeController::class, 'updateRole'])->name('admin.employees.role.update');"
+          employee_import_route_anchor="    Route::post('/employees', [ApprovalController::class, 'createEmployeeAccount'])->name('admin.absensi.approval.employees.store');"
+          employee_import_routes=(
+            "    Route::get('/employees/import/template', [ApprovalController::class, 'downloadEmployeeImportTemplate'])->name('admin.absensi.approval.employees.import.template');"
+            "    Route::post('/employees/import/preview', [ApprovalController::class, 'previewEmployeeImport'])->name('admin.absensi.approval.employees.import.preview');"
+            "    Route::post('/employees/import/confirm', [ApprovalController::class, 'confirmEmployeeImport'])->name('admin.absensi.approval.employees.import.confirm');"
+            "    Route::delete('/employees/import/preview', [ApprovalController::class, 'cancelEmployeeImport'])->name('admin.absensi.approval.employees.import.cancel');"
+          )
           route_changed=false
           backup=""
           temp_file=""
@@ -496,6 +503,70 @@ jobs:
             route_changed=true
           fi
 
+          missing_employee_import_routes=()
+          for import_route in "${employee_import_routes[@]}"; do
+            if ! sudo -n grep -Fqx "$import_route" "$route_source"; then
+              missing_employee_import_routes+=("$import_route")
+            fi
+          done
+          if [ "${#missing_employee_import_routes[@]}" -gt 0 ]; then
+            import_anchor_count="$(sudo -n grep -Fxc "$employee_import_route_anchor" "$route_source" || true)"
+            if [ "$import_anchor_count" != "1" ]; then
+              if [ "$route_changed" = true ]; then
+                restore_route_overlay
+              fi
+              echo "Could not identify one exact employee account route anchor; refusing to edit the overlay."
+              exit 1
+            fi
+
+            if [ -z "$temp_file" ]; then
+              temp_file="$(mktemp /tmp/hrd-employee-import-routes.XXXXXX)"
+            fi
+            routes_to_add="$(printf '%s\n' "${missing_employee_import_routes[@]}")"
+            if ! sudo -n cat "$route_source" | awk \
+              -v anchor="$employee_import_route_anchor" \
+              -v routes="$routes_to_add" '
+                $0 == anchor {
+                  print
+                  print routes
+                  inserted++
+                  next
+                }
+                { print }
+                END {
+                  if (inserted != 1) {
+                    exit 1
+                  }
+                }
+              ' > "$temp_file"; then
+              if [ "$route_changed" = true ]; then
+                restore_route_overlay
+              fi
+              echo "Could not prepare the targeted employee import route update."
+              exit 1
+            fi
+
+            if [ "$route_changed" = false ]; then
+              backup="${route_source}.rollback-route-repair-$(date +%Y%m%d%H%M%S)"
+              if sudo -n test -e "$backup"; then
+                echo "The route rollback copy already exists; refusing to overwrite it."
+                exit 1
+              fi
+              if ! sudo -n cp -p "$route_source" "$backup"; then
+                echo "Could not preserve the original production route overlay."
+                exit 1
+              fi
+            fi
+            if ! sudo -n tee "$route_source" < "$temp_file" >/dev/null; then
+              if [ "$route_changed" = true ]; then
+                restore_route_overlay
+              fi
+              echo "Could not update the mounted employee import routes."
+              exit 1
+            fi
+            route_changed=true
+          fi
+
           if ! docker exec "$app_id" php -l /var/www/html/routes/web.php; then
             if [ "$route_changed" = true ]; then
               restore_route_overlay
@@ -504,6 +575,9 @@ jobs:
             exit 1
           fi
           if ! docker exec "$app_id" php artisan route:clear; then
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
             echo "Could not clear the stale route cache for the verified app."
             exit 1
           fi
@@ -536,6 +610,30 @@ jobs:
           exit(Illuminate\Support\Facades\Route::has("admin.employees.role.update") ? 0 : 1);
           '; then
             echo "The HRD role update route did not register."
+            if [ "$route_changed" = true ]; then
+              restore_route_overlay
+            fi
+            exit 1
+          fi
+          if ! docker exec "$app_id" php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $expectedRoutes = [
+              "admin.absensi.approval.employees.import.template" => "/admin/employees/import/template",
+              "admin.absensi.approval.employees.import.preview" => "/admin/employees/import/preview",
+              "admin.absensi.approval.employees.import.confirm" => "/admin/employees/import/confirm",
+              "admin.absensi.approval.employees.import.cancel" => "/admin/employees/import/preview",
+          ];
+          foreach ($expectedRoutes as $routeName => $expectedUrl) {
+              if (! Illuminate\Support\Facades\Route::has($routeName)
+                  || route($routeName, [], false) !== $expectedUrl) {
+                  fwrite(STDERR, "Missing employee import route: {$routeName}\n");
+                  exit(1);
+              }
+          }
+          '; then
+            echo "One or more HRD employee import routes did not register."
             if [ "$route_changed" = true ]; then
               restore_route_overlay
             fi
