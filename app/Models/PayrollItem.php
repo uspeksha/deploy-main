@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property array<string, mixed> $attendance_snapshot
  * @property-read int|string $daily_rate_summary
  * @property-read User|null $employee
- * @property-read PayrollPeriod $period
+ * @property-read PayrollPeriod|null $period
  * @property-read Collection<int, PayrollLatenessDetail> $latenessDetails
  */
 class PayrollItem extends Model
@@ -77,7 +77,7 @@ class PayrollItem extends Model
         }
 
         $this->loadMissing('period:id,status');
-        if ($this->period->status === PayrollPeriod::STATUS_PAID) {
+        if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
             return $this->daily_rate_summary;
         }
 
@@ -93,7 +93,7 @@ class PayrollItem extends Model
         }
 
         $this->loadMissing('period:id,status');
-        if ($this->period->status === PayrollPeriod::STATUS_PAID) {
+        if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
             return (int) $this->gross_pay;
         }
 
@@ -112,7 +112,7 @@ class PayrollItem extends Model
         }
 
         $this->loadMissing('period:id,status');
-        if ($this->period->status === PayrollPeriod::STATUS_PAID) {
+        if ($this->period?->status === PayrollPeriod::STATUS_PAID) {
             return (int) $this->net_pay;
         }
 
