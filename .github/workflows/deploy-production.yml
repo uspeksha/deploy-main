@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      reclaim_archived_app_image:
+        description: Remove one verified unused historical Sistem Absensi image
+        required: false
+        type: boolean
+        default: false
       repair_hrd_role_route_only:
         description: Repair and verify only the missing HRD role route
         required: false
@@ -672,6 +677,102 @@ jobs:
           available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
           if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
             echo "Less than 1.5 GiB is available after targeted cleanup; refusing deployment."
+            exit 1
+          fi
+          REMOTE
+
+      - name: Reclaim one verified historical app image
+        if: ${{ inputs.reclaim_archived_app_image && !inputs.repair_hrd_role_route_only }}
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+
+          release_ref="deploy-main:release-095ab6eac1fb29967d524816c3921532701037fa"
+          rollback_ref="deploy-main:rollback-48746818607"
+          protected_refs=(
+            deploy-main:rollback-48468672890
+            deploy-main:rollback-48467616458
+          )
+
+          app_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Refusing historical-image cleanup because the production app target is not unique."
+            exit 1
+          fi
+          app_id="$app_ids"
+          if [ "$(docker port "$app_id" 80/tcp)" != "127.0.0.1:8081" ] ||
+            ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+            echo "Refusing historical-image cleanup because the production app is unhealthy or has an unexpected port."
+            exit 1
+          fi
+          app_image_id="$(docker inspect --format='{{.Image}}' "$app_id")"
+
+          release_exists=false
+          rollback_exists=false
+          docker image inspect "$release_ref" >/dev/null 2>&1 && release_exists=true
+          docker image inspect "$rollback_ref" >/dev/null 2>&1 && rollback_exists=true
+          if [ "$release_exists" != "$rollback_exists" ]; then
+            echo "The historical image tag pair is incomplete; refusing cleanup."
+            exit 1
+          fi
+          if [ "$release_exists" = true ]; then
+            image_id="$(docker image inspect --format='{{.Id}}' "$release_ref")"
+            if [ "$image_id" = "$app_image_id" ] ||
+              [ "$(docker image inspect --format='{{.Id}}' "$rollback_ref")" != "$image_id" ]; then
+              echo "The historical image is active or its release and rollback tags diverged."
+              exit 1
+            fi
+
+            for protected_ref in "${protected_refs[@]}" deploy-main:release-7e1ae3fca21d0cc7c865c51606738ceb799859dc; do
+              if docker image inspect "$protected_ref" >/dev/null 2>&1 &&
+                [ "$(docker image inspect --format='{{.Id}}' "$protected_ref")" = "$image_id" ]; then
+                echo "The historical image matches a protected rollback or current release; refusing cleanup."
+                exit 1
+              fi
+            done
+
+            expected_tags="$(printf '%s\n' "$release_ref" "$rollback_ref" | sort)"
+            actual_tags="$(docker image inspect --format='{{range .RepoTags}}{{println .}}{{end}}' "$image_id" | sed '/^$/d' | sort)"
+            if [ "$actual_tags" != "$expected_tags" ]; then
+              echo "The historical image has unexpected tags; refusing cleanup."
+              exit 1
+            fi
+
+            while IFS= read -r container_id; do
+              [ -n "$container_id" ] || continue
+              if [ "$(docker inspect --format='{{.Image}}' "$container_id")" = "$image_id" ]; then
+                container_name="$(docker inspect --format='{{.Name}}' "$container_id" | sed 's#^/##')"
+                echo "The historical image is referenced by $container_name; refusing cleanup."
+                exit 1
+              fi
+            done < <(docker ps -aq)
+
+            echo "Removing only the verified, unused historical Sistem Absensi image:"
+            printf '  %s\n' "$release_ref" "$rollback_ref"
+            docker image rm "$release_ref" "$rollback_ref"
+            if docker image inspect "$release_ref" >/dev/null 2>&1 ||
+              docker image inspect "$rollback_ref" >/dev/null 2>&1; then
+              echo "A historical image tag remains after cleanup."
+              exit 1
+            fi
+          else
+            echo "The historical image pair is already absent; no image was removed."
+          fi
+
+          df -h /var/lib/docker
+          available_kb="$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')"
+          if [ -z "$available_kb" ] || [ "$available_kb" -lt 1572864 ]; then
+            echo "Less than 1.5 GiB is available; refusing to build or replace the production app."
             exit 1
           fi
           REMOTE
