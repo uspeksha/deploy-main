@@ -7,7 +7,7 @@
 
 @auth
     @if (Auth::user()->role === 'hrd')
-        <div class="nav-section-label">Payroll &amp; approvals</div>
+        <div class="nav-section-label">People operations</div>
         <a href="{{ route('admin.payroll.index') }}"
            @class(['nav-item', 'active' => request()->routeIs('admin.payroll.*')])>
             <span class="nav-icon"><i class="fas fa-file-invoice-dollar"></i></span>
@@ -24,6 +24,12 @@
            @class(['nav-item', 'active' => request()->routeIs('admin.absensi.approval.hrd') && request('section') !== 'employees'])>
             <span class="nav-icon"><i class="fas fa-user-check"></i></span>
             <span>HRD Approval</span>
+        </a>
+
+        <a href="{{ route('admin.absensi.approval.hrd', ['section' => 'employees']) }}"
+           @class(['nav-item', 'active' => request()->routeIs('admin.absensi.approval.hrd') && request('section') === 'employees'])>
+            <span class="nav-icon"><i class="fas fa-users"></i></span>
+            <span>Data Karyawan</span>
         </a>
     @endif
 @endauth

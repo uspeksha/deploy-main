@@ -12,6 +12,8 @@ it('shows the HRD approval page only to HRD and removes legacy approval URLs', f
         ->get(route('admin.absensi.approval.hrd'))
         ->assertOk()
         ->assertSee('Approval HRD')
+        ->assertSee('Data Karyawan')
+        ->assertSee(route('admin.absensi.approval.hrd', ['section' => 'employees']), false)
         ->assertDontSee('Supervisor (Freelance)')
         ->assertDontSee('Manager (Freelance/Org)')
         ->assertDontSee('HRGA (Final)');

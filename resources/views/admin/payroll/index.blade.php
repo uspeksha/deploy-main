@@ -47,7 +47,7 @@
         $defaultPeriodNumber = $canRecreatePeriod ? $selectedPeriod->period_number : 1;
     @endphp
 
-    <div class="ui-page min-w-0 w-full">
+    <div class="ui-page hrd-workspace min-w-0 w-full">
         <div class="min-w-0 space-y-6">
             @foreach (['success' => 'emerald', 'warning' => 'amber', 'error' => 'rose'] as $flash => $color)
                 @if (session($flash))
@@ -64,6 +64,34 @@
                         @endforeach
                     </ul>
                 </div>
+            @endif
+
+            @if ($selectedPeriod)
+                <section aria-label="Ringkasan payroll periode terpilih" class="space-y-3">
+                    <div class="flex flex-wrap items-end justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Ringkasan periode terpilih</p>
+                            <h3 class="mt-1 text-lg font-bold tracking-tight text-slate-900 dark:text-white">{{ $selectedPeriod->label }}</h3>
+                        </div>
+                        <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold {{ $statusClasses[$selectedPeriod->status] ?? $statusClasses['draft'] }}">
+                            {{ $statusLabels[$selectedPeriod->status] ?? $selectedPeriod->status }}
+                        </span>
+                    </div>
+                    <div class="hrd-summary-grid">
+                        <article class="hrd-summary-card">
+                            <span class="hrd-summary-card-label">Gaji bruto</span>
+                            <strong class="hrd-summary-card-value">{{ $money($totals['gross_pay']) }}</strong>
+                        </article>
+                        <article class="hrd-summary-card">
+                            <span class="hrd-summary-card-label">Total potongan</span>
+                            <strong class="hrd-summary-card-value">{{ $money($totals['late_deduction'] + $totals['other_deductions']) }}</strong>
+                        </article>
+                        <article class="hrd-summary-card">
+                            <span class="hrd-summary-card-label">Gaji bersih</span>
+                            <strong class="hrd-summary-card-value">{{ $money($totals['net_pay']) }}</strong>
+                        </article>
+                    </div>
+                </section>
             @endif
 
             <section class="{{ $panelClasses }}">
