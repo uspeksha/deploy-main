@@ -9,12 +9,14 @@ use App\Models\ApprovalLog;
 use App\Models\AttendanceCorrection;
 use App\Models\Notification;
 use App\Models\User;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class HrdApprovalController extends Controller
 {
@@ -157,14 +159,14 @@ class HrdApprovalController extends Controller
                     'success' => $response->getStatusCode() < 400,
                     'status_code' => $response->getStatusCode(),
                 ];
-            } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+            } catch (ModelNotFoundException) {
                 $results[] = [
                     'type' => $item['type'],
                     'id' => $item['id'],
                     'success' => false,
                     'message' => 'Pengajuan tidak ditemukan.',
                 ];
-            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            } catch (HttpExceptionInterface $exception) {
                 $results[] = [
                     'type' => $item['type'],
                     'id' => $item['id'],
