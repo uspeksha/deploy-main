@@ -17,6 +17,8 @@ class ApprovalLog extends Model
 
     public const ACTION_REJECTED = 'rejected';
 
+    public const ACTION_CANCELLED = 'cancelled';
+
     protected $fillable = [
         'approval_flow_step_id',
         'approver_id',
@@ -25,6 +27,9 @@ class ApprovalLog extends Model
         'action',
         'note',
         'acted_at',
+        'status_before',
+        'status_after',
+        'details',
     ];
 
     protected function casts(): array
@@ -32,6 +37,7 @@ class ApprovalLog extends Model
         return [
             'subject_id' => 'integer',
             'acted_at' => 'datetime',
+            'details' => 'array',
         ];
     }
 
@@ -42,7 +48,11 @@ class ApprovalLog extends Model
                 throw new InvalidArgumentException('Unsupported approval subject type.');
             }
 
-            if (! in_array($log->action, [self::ACTION_APPROVED, self::ACTION_REJECTED], true)) {
+            if (! in_array($log->action, [
+                self::ACTION_APPROVED,
+                self::ACTION_REJECTED,
+                self::ACTION_CANCELLED,
+            ], true)) {
                 throw new InvalidArgumentException('Unsupported approval action.');
             }
         });

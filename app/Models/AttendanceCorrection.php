@@ -25,6 +25,7 @@ class AttendanceCorrection extends Model
         return [
             'requested_check_in' => 'datetime',
             'requested_check_out' => 'datetime',
+            'approved_at' => 'datetime',
         ];
     }
 

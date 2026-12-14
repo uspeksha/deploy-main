@@ -28,7 +28,7 @@ RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-in
 COPY . .
 COPY --from=assets /app/public/build ./public/build
 
-RUN mkdir -p bootstrap/cache storage/app/private storage/app/public \
+RUN mkdir -p bootstrap/cache storage/app/private/payroll-signatures storage/app/public \
         storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs \
     && composer dump-autoload --optimize --no-dev \
     && composer check-platform-reqs --no-dev \

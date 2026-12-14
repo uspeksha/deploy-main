@@ -112,6 +112,8 @@ class Absensi extends Model
         'is_weekend_overtime',
         'is_mocked',
         'status_approval',
+        'hrd_approval_status',
+        'approved_by',
         'approved_at',
         'base_salary',
         'late_penalty',
@@ -386,6 +388,11 @@ class Absensi extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     public function shift(): BelongsTo

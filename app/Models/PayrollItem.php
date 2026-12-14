@@ -48,6 +48,7 @@ class PayrollItem extends Model
     {
         return [
             'attendance_snapshot' => 'array',
+            'signed_at' => 'datetime',
         ];
     }
 
