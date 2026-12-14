@@ -547,7 +547,7 @@ class HrdApprovalController extends Controller
                 'message' => $action === 'approve'
                     ? 'Pengajuan koreksi absensi kamu telah disetujui.'
                     : 'Pengajuan koreksi absensi kamu ditolak. Catatan: '.$note,
-                'type' => 'attendance_correction_'.$afterStatus,
+                'type' => 'attendance_correction_'.$result['status_after'],
                 'target_page' => '/absensi',
                 'target_id' => $result['correction']->absensi_id,
             ]);

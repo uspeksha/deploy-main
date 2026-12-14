@@ -1085,7 +1085,7 @@ class ApprovalController extends Controller
         $request->merge(['catatan_admin' => $note]);
         $this->handleAction($request, $absensi, $action);
         $fresh = $absensi->fresh();
-        $status = $fresh?->hrd_approval_status ?? $fresh?->status_approval;
+        $status = $fresh->hrd_approval_status ?? $fresh->status_approval;
         if ($status === $before || $status === 'pending') {
             return response()->json([
                 'success' => false,
