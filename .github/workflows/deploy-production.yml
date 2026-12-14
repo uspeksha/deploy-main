@@ -944,6 +944,9 @@ jobs:
           fi
 
           image_groups=(
+            "deploy-main:release-ec5b9b516e0f34ea894a6c277ce1753fa653ab20"
+            "deploy-main:release-9eea6f3eb06fffd5bdd36781ca8fd7ebdc03d6ce|deploy-main:rollback-49252018785"
+            "deploy-main:release-a9c5fc38b2b692d50ba9b4b04e7c969ea6e0cb87"
             "deploy-main:release-679f42fbd128aa0274ccafc1bf3645104d0361fb"
             "deploy-main:release-474b59dea625432379be029c6af8caca84db472a|deploy-main:rollback-48699560280"
             "deploy-main:release-8bfbd6eb8f9e1b8866944c1ee0601446c5953736|deploy-main:rollback-48508752461|deploy-main:rollback-48512666742"
