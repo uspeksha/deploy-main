@@ -693,11 +693,10 @@ jobs:
             "$PRODUCTION_USER@$PRODUCTION_HOST" 'bash -se' <<'REMOTE'
           set -Eeuo pipefail
 
-          release_ref="deploy-main:release-095ab6eac1fb29967d524816c3921532701037fa"
-          rollback_ref="deploy-main:rollback-48746818607"
+          release_ref="deploy-main:release-c4ed4167ccede28416c50fd7160aaba2a0e05b81"
+          rollback_ref="deploy-main:rollback-48467616458"
           protected_refs=(
             deploy-main:rollback-48468672890
-            deploy-main:rollback-48467616458
           )
 
           app_ids="$(docker ps \
