@@ -39,6 +39,7 @@ jobs:
       RELEASE_IMAGE: deploy-main:release-${{ github.sha }}
       ROLLBACK_TAG: deploy-main:rollback-${{ github.run_id }}
       LOGIN_VIEW_UPLOAD: /tmp/followme-login-${{ github.run_id }}.blade.php
+      HRD_OVERLAY_UPLOAD_DIR: /tmp/followme-hrd-overlays-${{ github.run_id }}
 
     steps:
       - name: Validate deployment configuration
@@ -821,6 +822,52 @@ jobs:
         if: ${{ !inputs.repair_hrd_role_route_only }}
         run: docker build --tag "$RELEASE_IMAGE" .
 
+      - name: Extract HRD web overlays from the release image
+        if: ${{ !inputs.repair_hrd_role_route_only }}
+        run: |
+          set -Eeuo pipefail
+
+          overlay_dir="$RUNNER_TEMP/followme-hrd-overlays"
+          mkdir -m 700 "$overlay_dir"
+          staging_container="$(docker create --entrypoint /bin/true "$RELEASE_IMAGE")"
+          cleanup() {
+            docker rm "$staging_container" >/dev/null
+            rm -f -- \
+              "$overlay_dir/dashboard.blade.php" \
+              "$overlay_dir/navigation.blade.php" \
+              "$overlay_dir/employee-management.blade.php" \
+              "$overlay_dir/app.css" \
+              "$overlay_dir/manifest.json"
+            rmdir "$overlay_dir"
+          }
+          trap cleanup EXIT
+
+          docker cp "$staging_container:/var/www/html/resources/views/dashboard.blade.php" \
+            "$overlay_dir/dashboard.blade.php"
+          docker cp "$staging_container:/var/www/html/resources/views/layouts/navigation.blade.php" \
+            "$overlay_dir/navigation.blade.php"
+          docker cp "$staging_container:/var/www/html/resources/views/admin/absensi/approval/partials/employee-management.blade.php" \
+            "$overlay_dir/employee-management.blade.php"
+          docker cp "$staging_container:/var/www/html/public/build/manifest.json" \
+            "$overlay_dir/manifest.json"
+
+          css_file="$(node - "$overlay_dir/manifest.json" <<'NODE'
+          const fs = require('node:fs');
+          const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const file = manifest['resources/css/app.css']?.file;
+          if (typeof file !== 'string' || !/^assets\/[^/]+\.css$/.test(file)) {
+            process.exit(1);
+          }
+          process.stdout.write(file);
+          NODE
+          )"
+          docker cp "$staging_container:/var/www/html/public/build/$css_file" "$overlay_dir/app.css"
+
+          test -s "$overlay_dir/dashboard.blade.php"
+          test -s "$overlay_dir/navigation.blade.php"
+          test -s "$overlay_dir/employee-management.blade.php"
+          test -s "$overlay_dir/app.css"
+
       - name: Transfer the release image without changing running containers
         if: ${{ !inputs.repair_hrd_role_route_only }}
         run: |
@@ -853,6 +900,46 @@ jobs:
           done
           exit 1
 
+      - name: Transfer HRD web overlays without changing running containers
+        if: ${{ !inputs.repair_hrd_role_route_only }}
+        run: |
+          set -Eeuo pipefail
+
+          if [[ ! "$HRD_OVERLAY_UPLOAD_DIR" =~ ^/tmp/followme-hrd-overlays-[0-9]+$ ]]; then
+            echo "Invalid HRD overlay upload path."
+            exit 1
+          fi
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "install -d -m 700 '$HRD_OVERLAY_UPLOAD_DIR'"
+
+          overlay_dir="$RUNNER_TEMP/followme-hrd-overlays"
+          for attempt in 1 2 3; do
+            if scp \
+              -i "$HOME/.ssh/production" \
+              -P "$PRODUCTION_SSH_PORT" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o IdentitiesOnly=yes \
+              "$overlay_dir/dashboard.blade.php" \
+              "$overlay_dir/navigation.blade.php" \
+              "$overlay_dir/employee-management.blade.php" \
+              "$overlay_dir/app.css" \
+              "$PRODUCTION_USER@$PRODUCTION_HOST:$HRD_OVERLAY_UPLOAD_DIR/"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "HRD overlay transfer failed; retrying in 15 seconds (attempt $((attempt + 1))/3)."
+              sleep 15
+            fi
+          done
+          exit 1
+
       - name: Replace only the app service and verify rollback path
         if: ${{ !inputs.repair_hrd_role_route_only }}
         run: |
@@ -863,7 +950,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "RELEASE_IMAGE=$RELEASE_IMAGE ROLLBACK_TAG=$ROLLBACK_TAG LOGIN_VIEW_UPLOAD=$LOGIN_VIEW_UPLOAD bash -se" <<'REMOTE'
+            "RELEASE_IMAGE=$RELEASE_IMAGE ROLLBACK_TAG=$ROLLBACK_TAG LOGIN_VIEW_UPLOAD=$LOGIN_VIEW_UPLOAD HRD_OVERLAY_UPLOAD_DIR=$HRD_OVERLAY_UPLOAD_DIR bash -se" <<'REMOTE'
           set -Eeuo pipefail
 
           if [[ ! "$RELEASE_IMAGE" =~ ^deploy-main:release-[a-f0-9]+$ ]]; then
@@ -878,7 +965,26 @@ jobs:
             echo "Invalid login template upload path."
             exit 1
           fi
-          trap 'rm -f -- "$LOGIN_VIEW_UPLOAD"' EXIT
+          if [[ ! "$HRD_OVERLAY_UPLOAD_DIR" =~ ^/tmp/followme-hrd-overlays-[0-9]+$ ]]; then
+            echo "Invalid HRD overlay upload path."
+            exit 1
+          fi
+          cleanup_uploads() {
+            if ! rm -f -- \
+              "$LOGIN_VIEW_UPLOAD" \
+              "$HRD_OVERLAY_UPLOAD_DIR/dashboard.blade.php" \
+              "$HRD_OVERLAY_UPLOAD_DIR/navigation.blade.php" \
+              "$HRD_OVERLAY_UPLOAD_DIR/employee-management.blade.php" \
+              "$HRD_OVERLAY_UPLOAD_DIR/app.css"; then
+              echo "Could not remove all temporary release uploads."
+              return 1
+            fi
+            if [ -d "$HRD_OVERLAY_UPLOAD_DIR" ] && ! rmdir "$HRD_OVERLAY_UPLOAD_DIR"; then
+              echo "Could not remove the temporary HRD overlay upload directory."
+              return 1
+            fi
+          }
+          trap cleanup_uploads EXIT
           app_container_ids="$(docker ps \
             --filter publish=8081 \
             --filter label=com.docker.compose.project=followme-app \
@@ -911,9 +1017,71 @@ jobs:
               exit 1
               ;;
           esac
-          if [ ! -f "$login_source" ] || [ ! -f "$LOGIN_VIEW_UPLOAD" ] ||
-            ! grep -Fq 'x-on:click="visible = !visible"' "$LOGIN_VIEW_UPLOAD"; then
-            echo "The mounted login template or transferred release template is invalid."
+          dashboard_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/dashboard.blade.php"}}{{println .Source}}{{end}}{{end}}' "$app_container" | sed '/^$/d')"
+          navigation_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/layouts/navigation.blade.php"}}{{println .Source}}{{end}}{{end}}' "$app_container" | sed '/^$/d')"
+          employee_management_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/resources/views/admin/absensi/approval/partials/employee-management.blade.php"}}{{println .Source}}{{end}}{{end}}' "$app_container" | sed '/^$/d')"
+          css_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/build/assets/app-CtbZtI8V.css"}}{{println .Source}}{{end}}{{end}}' "$app_container" | sed '/^$/d')"
+          manifest_source="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/build/manifest.json"}}{{println .Source}}{{end}}{{end}}' "$app_container" | sed '/^$/d')"
+          case "$dashboard_source" in
+            "$production_dir"/palette-restore-*/views/dashboard.blade.php) ;;
+            *)
+              echo "The mounted dashboard view is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          case "$navigation_source" in
+            "$production_dir"/hotfix/departments-hidden/navigation.blade.php) ;;
+            *)
+              echo "The mounted navigation view is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          case "$employee_management_source" in
+            "$production_dir"/hotfix/employee-actions/employee-management.blade.php) ;;
+            *)
+              echo "The mounted employee-management view is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          case "$css_source" in
+            "$production_dir"/palette-restore-*/assets/app-*.css) ;;
+            *)
+              echo "The mounted application stylesheet is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          case "$manifest_source" in
+            "$production_dir"/palette-restore-*/manifest.json) ;;
+            *)
+              echo "The mounted Vite manifest is missing or outside the production project."
+              exit 1
+              ;;
+          esac
+          if [ ! -f "$login_source" ] ||
+            [ ! -f "$dashboard_source" ] ||
+            [ ! -f "$navigation_source" ] ||
+            [ ! -f "$employee_management_source" ] ||
+            [ ! -f "$css_source" ] ||
+            [ ! -f "$manifest_source" ] ||
+            [ "$(dirname "$(dirname "$css_source")")/manifest.json" != "$manifest_source" ]; then
+            echo "One or more mounted HRD web overlays are missing or inconsistent."
+            exit 1
+          fi
+          manifest_css="$(docker exec "$app_container" php -r '
+          $manifest = json_decode(file_get_contents("/var/www/html/public/build/manifest.json"), true);
+          echo $manifest["resources/css/app.css"]["file"] ?? "";
+          ')"
+          if [ "$manifest_css" != "assets/$(basename "$css_source")" ]; then
+            echo "The production Vite manifest does not point to the mounted application stylesheet."
+            exit 1
+          fi
+          if [ ! -f "$LOGIN_VIEW_UPLOAD" ] ||
+            ! grep -Fq 'x-on:click="visible = !visible"' "$LOGIN_VIEW_UPLOAD" ||
+            [ ! -s "$HRD_OVERLAY_UPLOAD_DIR/dashboard.blade.php" ] ||
+            [ ! -s "$HRD_OVERLAY_UPLOAD_DIR/navigation.blade.php" ] ||
+            [ ! -s "$HRD_OVERLAY_UPLOAD_DIR/employee-management.blade.php" ] ||
+            [ ! -s "$HRD_OVERLAY_UPLOAD_DIR/app.css" ]; then
+            echo "One or more transferred release templates or assets are invalid."
             exit 1
           fi
           if ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
@@ -962,6 +1130,40 @@ jobs:
             exit 1
           fi
 
+          overlay_targets=(
+            "$dashboard_source"
+            "$navigation_source"
+            "$employee_management_source"
+            "$css_source"
+          )
+          overlay_uploads=(
+            "$HRD_OVERLAY_UPLOAD_DIR/dashboard.blade.php"
+            "$HRD_OVERLAY_UPLOAD_DIR/navigation.blade.php"
+            "$HRD_OVERLAY_UPLOAD_DIR/employee-management.blade.php"
+            "$HRD_OVERLAY_UPLOAD_DIR/app.css"
+          )
+          overlay_container_paths=(
+            /var/www/html/resources/views/dashboard.blade.php
+            /var/www/html/resources/views/layouts/navigation.blade.php
+            /var/www/html/resources/views/admin/absensi/approval/partials/employee-management.blade.php
+            /var/www/html/public/build/assets/app-CtbZtI8V.css
+          )
+          overlay_backups=()
+          overlay_changed=false
+          overlays_applied=false
+          for index in "${!overlay_targets[@]}"; do
+            backup="${overlay_targets[$index]}.rollback-${ROLLBACK_TAG##*:}"
+            if sudo -n test -e "$backup"; then
+              echo "An HRD overlay rollback copy already exists; refusing to overwrite it."
+              exit 1
+            fi
+            if ! sudo -n cp -p "${overlay_targets[$index]}" "$backup"; then
+              echo "Could not preserve a mounted HRD web overlay."
+              exit 1
+            fi
+            overlay_backups+=("$backup")
+          done
+
           release_image_id="$(docker image inspect --format='{{.Id}}' "$RELEASE_IMAGE")"
           rollback_tag="$ROLLBACK_TAG"
           docker tag "$previous_image" "$rollback_tag"
@@ -987,19 +1189,60 @@ jobs:
           fi
 
           restore_previous_app() {
+            local rollback_files_ok=true
+
             if ! sudo -n tee "$login_source" < "$login_backup" >/dev/null; then
               echo "Rollback could not restore the previous production login template."
+              rollback_files_ok=false
+            fi
+            if [ "$overlay_changed" = true ]; then
+              for index in "${!overlay_targets[@]}"; do
+                if ! sudo -n tee "${overlay_targets[$index]}" < "${overlay_backups[$index]}" >/dev/null; then
+                  echo "Rollback could not restore an HRD web overlay."
+                  rollback_files_ok=false
+                fi
+              done
+            fi
+
+            if ! docker tag "$previous_image" deploy-main:local; then
+              echo "Rollback could not retag the previous app image."
               return 1
             fi
-            docker tag "$previous_image" deploy-main:local
             if ! "${compose[@]}" up -d --no-deps --no-build app; then
               echo "Rollback could not restart the previous app image."
               return 1
             fi
+            restored_app_ids="$(docker ps \
+              --filter publish=8081 \
+              --filter label=com.docker.compose.project=followme-app \
+              --filter label=com.docker.compose.service=app \
+              --format '{{.ID}}')"
+            if [ "$(printf '%s\n' "$restored_app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+              echo "Rollback did not restore exactly one Sistem Absensi app container."
+              return 1
+            fi
+            if ! docker exec "$restored_app_ids" php artisan view:clear ||
+              ! docker exec "$restored_app_ids" php artisan view:cache ||
+              ! docker exec "$restored_app_ids" apachectl -k graceful; then
+              echo "Rollback restored the app image, but view caches could not be rebuilt."
+              rollback_files_ok=false
+            fi
             for attempt in $(seq 1 30); do
-              if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
-                echo "Previous app image restored and healthy."
-                return 0
+              rollback_endpoints_ok=false
+              if restored_login="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)" &&
+                grep -Fq 'x-on:click="visible = !visible"' <<< "$restored_login" &&
+                curl --fail --silent --show-error --max-time 3 \
+                  "http://127.0.0.1:8081/build/assets/$(basename "$css_source")" >/dev/null &&
+                curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+                rollback_endpoints_ok=true
+              fi
+              if [ "$rollback_endpoints_ok" = true ]; then
+                if [ "$rollback_files_ok" = true ]; then
+                  echo "Previous app image, login, and web overlays restored and healthy."
+                  return 0
+                fi
+                echo "Previous app image restored and healthy, but at least one overlay rollback check failed."
+                return 1
               fi
               sleep 2
             done
@@ -1034,12 +1277,53 @@ jobs:
                   restore_previous_app
                   exit 1
                 fi
+                if [ "$overlays_applied" = false ]; then
+                  overlay_changed=true
+                  for index in "${!overlay_targets[@]}"; do
+                    if ! sudo -n tee "${overlay_targets[$index]}" < "${overlay_uploads[$index]}" >/dev/null; then
+                      echo "Could not update a mounted HRD web overlay; restoring the previous release."
+                      restore_previous_app
+                      exit 1
+                    fi
+                  done
+
+                  for index in "${!overlay_targets[@]}"; do
+                    uploaded_hash="$(sha256sum "${overlay_uploads[$index]}" | awk '{print $1}')"
+                    if ! mounted_hash="$(docker exec "$running_ids" sha256sum "${overlay_container_paths[$index]}" | awk '{print $1}')"; then
+                      echo "Could not verify a mounted HRD web overlay; restoring the previous release."
+                      restore_previous_app
+                      exit 1
+                    fi
+                    if [ -z "$uploaded_hash" ] || [ "$uploaded_hash" != "$mounted_hash" ]; then
+                      echo "A mounted HRD web overlay did not match the validated release; restoring the previous release."
+                      restore_previous_app
+                      exit 1
+                    fi
+                  done
+
+                  if ! docker exec "$running_ids" php artisan view:clear ||
+                    ! docker exec "$running_ids" php artisan view:cache ||
+                    ! docker exec "$running_ids" apachectl -k graceful; then
+                    echo "Could not rebuild the HRD web views after overlay replacement; restoring the previous release."
+                    restore_previous_app
+                    exit 1
+                  fi
+                  overlays_applied=true
+                fi
                 migrations_completed=true
               fi
-              login_page="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)"
-              if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page"; then
-                echo "Sistem Absensi app release and login toggle are healthy. Previous image retained as $rollback_tag."
+                if ! login_page="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)"; then
+                  echo "The new login page did not respond; restoring the previous release."
+                  restore_previous_app
+                  exit 1
+                fi
+                css_url="http://127.0.0.1:8081/build/assets/$(basename "$css_source")"
+              if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page" &&
+                curl --fail --silent --show-error --max-time 3 "$css_url" >/dev/null; then
+                echo "Sistem Absensi app, login, and mounted HRD redesign assets are healthy."
+                echo "Previous app image retained as $rollback_tag."
                 echo "Previous login template retained at $login_backup."
+                printf 'Previous HRD web overlay retained at %s\n' "${overlay_backups[@]}"
                 exit 0
               fi
             fi
