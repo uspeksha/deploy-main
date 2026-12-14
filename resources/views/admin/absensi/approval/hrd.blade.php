@@ -13,7 +13,7 @@
         </div>
     </x-slot>
 
-    <div class="ui-page" x-data="{ section: @js(request('section') === 'employees' || ($errors->any() && ! $errors->has('catatan_admin')) ? 'employees' : 'approvals') }">
+    <div class="ui-page hrd-workspace" x-data="{ section: @js(request('section') === 'employees' || ($errors->any() && ! $errors->has('catatan_admin')) ? 'employees' : 'approvals') }">
         @foreach (['success', 'warning', 'error'] as $flashType)
             @if (session($flashType))
                 <div class="rounded-xl border px-4 py-3 text-sm {{ [

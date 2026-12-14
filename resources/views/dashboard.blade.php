@@ -10,8 +10,8 @@
         </div>
     </x-slot>
 
-    <div class="space-y-7">
-        <section class="relative overflow-hidden rounded-xl border border-[#294453] bg-[#1c3443] p-5 text-white md:p-7"
+    <div @class(['space-y-7', 'hrd-workspace' => Auth::user()->role === 'hrd'])>
+        <section class="relative overflow-hidden rounded-xl border border-[#294453] bg-[#1c3443] p-5 text-white md:p-7 {{ Auth::user()->role === 'hrd' ? 'hrd-dashboard-hero rounded-2xl' : '' }}"
                  x-data="{
                     hour: new Date().getHours(),
                     get greeting() {
@@ -89,6 +89,26 @@
                     <span>
                         <span class="block text-sm font-semibold text-slate-900 dark:text-white">Payroll Karyawan</span>
                         <span class="mt-1 block text-sm leading-5 text-slate-500 dark:text-slate-400">Kelola perhitungan gaji dan insentif.</span>
+                    </span>
+                </a>
+
+                <a href="{{ route('admin.absensi.approval.hrd', ['section' => 'employees']) }}" class="admin-quick-link">
+                    <span class="admin-quick-link-icon">
+                        <i class="fas fa-users"></i>
+                    </span>
+                    <span>
+                        <span class="block text-sm font-semibold text-slate-900 dark:text-white">Data Karyawan</span>
+                        <span class="mt-1 block text-sm leading-5 text-slate-500 dark:text-slate-400">Kelola akun dan informasi karyawan.</span>
+                    </span>
+                </a>
+
+                <a href="{{ route('admin.hr-requests.index') }}" class="admin-quick-link">
+                    <span class="admin-quick-link-icon">
+                        <i class="fas fa-file-circle-check"></i>
+                    </span>
+                    <span>
+                        <span class="block text-sm font-semibold text-slate-900 dark:text-white">Pengajuan HR</span>
+                        <span class="mt-1 block text-sm leading-5 text-slate-500 dark:text-slate-400">Tinjau reimbursement dan pinjaman.</span>
                     </span>
                 </a>
             @endif
