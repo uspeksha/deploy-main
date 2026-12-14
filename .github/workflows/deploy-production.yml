@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      cleanup_failed_upload_run_id:
+        description: Remove only temporary overlay/login uploads from a failed deploy run
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -27,7 +32,72 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  cleanup-failed-upload:
+    if: ${{ inputs.cleanup_failed_upload_run_id != '' }}
+    name: Clean one failed deploy upload
+    runs-on: ubuntu-latest
+    env:
+      PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+      PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+      PRODUCTION_SSH_PORT: ${{ secrets.PRODUCTION_SSH_PORT }}
+      PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+      PRODUCTION_KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+      CLEANUP_RUN_ID: ${{ inputs.cleanup_failed_upload_run_id }}
+    steps:
+      - name: Validate cleanup target and SSH configuration
+        run: |
+          if [[ ! "$CLEANUP_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Cleanup run ID must contain only digits."
+            exit 1
+          fi
+          missing=0
+          if [ -z "$PRODUCTION_HOST" ]; then echo "Missing PRODUCTION_HOST"; missing=1; fi
+          if [ -z "$PRODUCTION_USER" ]; then echo "Missing PRODUCTION_USER"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_PORT" ]; then echo "Missing PRODUCTION_SSH_PORT"; missing=1; fi
+          if [ -z "$PRODUCTION_SSH_KEY" ]; then echo "Missing PRODUCTION_SSH_KEY"; missing=1; fi
+          if [ -z "$PRODUCTION_KNOWN_HOSTS" ]; then echo "Missing PRODUCTION_KNOWN_HOSTS"; missing=1; fi
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRODUCTION_SSH_KEY" > "$HOME/.ssh/production"
+          printf '%s\n' "$PRODUCTION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/production" "$HOME/.ssh/known_hosts"
+
+      - name: Remove only the selected run's temporary uploads
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "CLEANUP_RUN_ID=$CLEANUP_RUN_ID bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+          if [[ ! "$CLEANUP_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Invalid cleanup run ID."
+            exit 1
+          fi
+          upload_dir="/tmp/followme-hrd-overlays-$CLEANUP_RUN_ID"
+          rm -f -- \
+            "/tmp/followme-login-$CLEANUP_RUN_ID.blade.php" \
+            "$upload_dir/dashboard.blade.php" \
+            "$upload_dir/navigation.blade.php" \
+            "$upload_dir/employee-management.blade.php" \
+            "$upload_dir/app.css"
+          if [ -d "$upload_dir" ] && ! rmdir "$upload_dir"; then
+            echo "The upload directory contains unexpected files; refusing broader cleanup."
+            exit 1
+          fi
+          echo "Removed only the selected run's temporary Sistem Absensi uploads."
+          REMOTE
+
   deploy-production:
+    if: ${{ inputs.cleanup_failed_upload_run_id == '' }}
     name: Deploy Sistem Absensi app
     runs-on: ubuntu-latest
     env:
@@ -832,13 +902,6 @@ jobs:
           staging_container="$(docker create --entrypoint /bin/true "$RELEASE_IMAGE")"
           cleanup() {
             docker rm "$staging_container" >/dev/null
-            rm -f -- \
-              "$overlay_dir/dashboard.blade.php" \
-              "$overlay_dir/navigation.blade.php" \
-              "$overlay_dir/employee-management.blade.php" \
-              "$overlay_dir/app.css" \
-              "$overlay_dir/manifest.json"
-            rmdir "$overlay_dir"
           }
           trap cleanup EXIT
 
@@ -909,6 +972,39 @@ jobs:
             echo "Invalid HRD overlay upload path."
             exit 1
           fi
+          overlay_dir="$RUNNER_TEMP/followme-hrd-overlays"
+          transfer_succeeded=false
+          cleanup_transfer() {
+            local cleanup_failed=false
+            if ! rm -f -- \
+              "$overlay_dir/dashboard.blade.php" \
+              "$overlay_dir/navigation.blade.php" \
+              "$overlay_dir/employee-management.blade.php" \
+              "$overlay_dir/app.css" \
+              "$overlay_dir/manifest.json"; then
+              echo "Could not remove the local HRD overlay staging files."
+              cleanup_failed=true
+            fi
+            if [ -d "$overlay_dir" ] && ! rmdir "$overlay_dir"; then
+              echo "Could not remove the local HRD overlay staging directory."
+              cleanup_failed=true
+            fi
+            if [ "$transfer_succeeded" = false ] &&
+              ! ssh \
+                -i "$HOME/.ssh/production" \
+                -p "$PRODUCTION_SSH_PORT" \
+                -o BatchMode=yes \
+                -o StrictHostKeyChecking=yes \
+                -o IdentitiesOnly=yes \
+                "$PRODUCTION_USER@$PRODUCTION_HOST" \
+                "if [ -d '$HRD_OVERLAY_UPLOAD_DIR' ]; then rm -f -- '$HRD_OVERLAY_UPLOAD_DIR/dashboard.blade.php' '$HRD_OVERLAY_UPLOAD_DIR/navigation.blade.php' '$HRD_OVERLAY_UPLOAD_DIR/employee-management.blade.php' '$HRD_OVERLAY_UPLOAD_DIR/app.css'; rmdir '$HRD_OVERLAY_UPLOAD_DIR'; fi"; then
+              echo "Could not remove the partial remote HRD overlay upload."
+              cleanup_failed=true
+            fi
+            [ "$cleanup_failed" = false ]
+          }
+          trap cleanup_transfer EXIT
+
           ssh \
             -i "$HOME/.ssh/production" \
             -p "$PRODUCTION_SSH_PORT" \
@@ -918,7 +1014,6 @@ jobs:
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
             "install -d -m 700 '$HRD_OVERLAY_UPLOAD_DIR'"
 
-          overlay_dir="$RUNNER_TEMP/followme-hrd-overlays"
           for attempt in 1 2 3; do
             if scp \
               -i "$HOME/.ssh/production" \
@@ -931,6 +1026,7 @@ jobs:
               "$overlay_dir/employee-management.blade.php" \
               "$overlay_dir/app.css" \
               "$PRODUCTION_USER@$PRODUCTION_HOST:$HRD_OVERLAY_UPLOAD_DIR/"; then
+              transfer_succeeded=true
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
