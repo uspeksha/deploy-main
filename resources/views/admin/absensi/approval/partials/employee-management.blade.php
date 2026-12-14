@@ -13,7 +13,13 @@
             : null,
     ], fn ($value) => $value !== null && $value !== '');
 @endphp
-<div class="space-y-6">
+<div class="space-y-5">
+        <div>
+            <div>
+                <h3 class="text-lg font-bold text-gray-900 dark:text-white">Ringkasan karyawan</h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Jumlah berubah mengikuti status dan pencarian yang dipilih.</p>
+            </div>
+        </div>
         <section class="hrd-summary-grid" aria-label="Ringkasan karyawan sesuai filter">
             <article class="hrd-summary-card">
                 <span class="hrd-summary-card-label">Total karyawan cocok</span>
@@ -29,19 +35,22 @@
             </article>
         </section>
 
-        <details class="ui-panel group" {{ $errors->any() && ! $errors->has('employee_file') && ! $errors->has('employee_import') && ! $errors->has('confirm_organization_department') ? 'open' : '' }}>
-            <summary class="flex cursor-pointer list-none items-center justify-between gap-4">
-                <div>
-                    <h3 class="text-lg font-bold text-gray-900 dark:text-white">Buat akun karyawan</h3>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Isi data sekali. Akun dan detail karyawan langsung tersimpan di daftar ini.</p>
-                </div>
-                <span class="ui-button-primary shrink-0"><i class="fas fa-plus mr-2"></i>Buat akun</span>
+        <details class="ui-panel hrd-action-panel group" {{ $errors->any() && ! $errors->has('employee_file') && ! $errors->has('employee_import') && ! $errors->has('confirm_organization_department') ? 'open' : '' }}>
+            <summary class="hrd-action-panel-summary">
+                <span class="hrd-action-panel-icon"><i class="fas fa-user-plus" aria-hidden="true"></i></span>
+                <span class="min-w-0 flex-1">
+                    <span class="block text-base font-bold text-gray-900 dark:text-white">Buat akun karyawan</span>
+                    <span class="mt-1 block text-sm text-gray-500 dark:text-gray-400">Tambah satu karyawan dan kirim akses masuk.</span>
+                </span>
+                <span class="ui-button-primary shrink-0"><i class="fas fa-plus" aria-hidden="true"></i><span>Tambah</span></span>
+                <i class="hrd-action-panel-chevron fas fa-chevron-down" aria-hidden="true"></i>
             </summary>
 
             <form method="POST" action="{{ route('admin.absensi.approval.employees.store') }}"
-                  class="mt-6 grid gap-x-5 gap-y-4 border-t border-gray-200 pt-6 sm:grid-cols-2 lg:grid-cols-3"
+                  class="hrd-employee-form mt-6 border-t border-gray-200 pt-6 dark:border-gray-700"
                   x-data="{ employmentType: @js(old('employment_type', '')) }">
                 @csrf
+                <h4 class="hrd-form-section-title">Data dasar & kontak</h4>
                 <div>
                     <x-input-label for="employee_name" value="Nama lengkap" />
                     <x-text-input id="employee_name" name="name" class="mt-1 w-full ui-control" :value="old('name')" required />
@@ -71,6 +80,13 @@
                     <x-text-input id="employee_phone" name="phone" type="tel" class="mt-1 w-full ui-control" :value="old('phone')" required />
                     <x-input-error :messages="$errors->get('phone')" class="mt-2" />
                 </div>
+                <div class="sm:col-span-2 lg:col-span-3">
+                    <x-input-label for="employee_address" value="Alamat" />
+                    <textarea id="employee_address" name="address" rows="2" maxlength="1000" class="mt-1 w-full ui-control" required>{{ old('address') }}</textarea>
+                    <x-input-error :messages="$errors->get('address')" class="mt-2" />
+                </div>
+
+                <h4 class="hrd-form-section-title">Informasi pekerjaan</h4>
                 <div>
                     <x-input-label for="employee_department" value="Departemen" />
                     <x-text-input id="employee_department" name="departemen" class="mt-1 w-full ui-control" :value="old('departemen')" required />
@@ -90,7 +106,7 @@
                     <x-text-input id="employee_start_date" name="start_date" type="date" max="{{ now()->toDateString() }}"
                                   class="mt-1 w-full ui-control" :value="old('start_date')" required />
                     <x-input-error :messages="$errors->get('start_date')" class="mt-2" />
-                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Masukkan tanggal mulai kerja yang terverifikasi HRD.</p>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Gunakan tanggal mulai kerja yang terverifikasi HRD.</p>
                 </div>
                 <div>
                     <x-input-label for="employee_work_location" value="Lokasi kerja" />
@@ -108,6 +124,8 @@
                                   class="mt-1 w-full ui-control" :value="old('daily_rate', \App\Models\EmployeeSalaryRate::LEGACY_DAILY_RATE)" />
                     <x-input-error :messages="$errors->get('daily_rate')" class="mt-2" />
                 </div>
+
+                <h4 class="hrd-form-section-title">Identitas & rekening</h4>
                 <div>
                     <x-input-label for="employee_nik" value="NIK (16 digit)" />
                     <x-text-input id="employee_nik" name="nik" inputmode="numeric" maxlength="16" class="mt-1 w-full ui-control" :value="old('nik')" required />
@@ -133,26 +151,29 @@
                     <x-input-error :messages="$errors->get('bank_account_name')" class="mt-2" />
                 </div>
                 <div class="sm:col-span-2 lg:col-span-3">
-                    <x-input-label for="employee_address" value="Alamat" />
-                    <textarea id="employee_address" name="address" rows="3" maxlength="1000" class="mt-1 w-full ui-control" required>{{ old('address') }}</textarea>
-                    <x-input-error :messages="$errors->get('address')" class="mt-2" />
-                </div>
-                <div class="sm:col-span-2 lg:col-span-3">
                     <button type="submit" class="ui-button-primary"><i class="fas fa-paper-plane mr-2"></i>Buat akun & kirim akses</button>
                 </div>
             </form>
         </details>
 
-        <section class="ui-panel space-y-4">
-            <div>
-                <h3 class="text-lg font-bold text-gray-900 dark:text-white">Impor karyawan dari Excel</h3>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Unggah file sekali untuk memeriksa banyak karyawan. Akun belum dibuat sampai pratinjau dikonfirmasi.
-                </p>
-            </div>
-            <a href="{{ route('admin.absensi.approval.employees.import.template') }}" class="ui-button-secondary inline-flex">
-                <i class="fas fa-download mr-2"></i>Unduh template CSV
-            </a>
+        <details class="ui-panel hrd-action-panel group"
+                 {{ $errors->has('employee_file') || $errors->has('employee_import') || $errors->has('confirm_organization_department') || $employeeImportPreview ? 'open' : '' }}>
+            <summary class="hrd-action-panel-summary">
+                <span class="hrd-action-panel-icon"><i class="fas fa-file-import" aria-hidden="true"></i></span>
+                <span class="min-w-0 flex-1">
+                    <span class="block text-base font-bold text-gray-900 dark:text-white">Impor karyawan dari Excel</span>
+                    <span class="mt-1 block text-sm text-gray-500 dark:text-gray-400">Tambahkan banyak karyawan setelah memeriksa pratinjau.</span>
+                </span>
+                <span class="ui-button-secondary shrink-0"><i class="fas fa-chevron-down" aria-hidden="true"></i><span>Buka impor</span></span>
+                <i class="hrd-action-panel-chevron fas fa-chevron-down" aria-hidden="true"></i>
+            </summary>
+            <div class="mt-6 space-y-4 border-t border-gray-200 pt-6 dark:border-gray-700">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <p class="text-sm text-gray-600 dark:text-gray-300">Akun baru hanya dibuat setelah pratinjau dikonfirmasi.</p>
+                    <a href="{{ route('admin.absensi.approval.employees.import.template') }}" class="ui-button-secondary inline-flex">
+                        <i class="fas fa-download" aria-hidden="true"></i> Unduh template
+                    </a>
+                </div>
             <div class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600 dark:bg-gray-900/50 dark:text-gray-300">
                 <p class="font-semibold">Sebelum mengunggah:</p>
                 <ul class="mt-2 list-inside list-disc space-y-1">
@@ -257,38 +278,36 @@
                     </div>
                 </div>
             @endif
-        </section>
+            </div>
+        </details>
 
-        <section class="ui-panel overflow-hidden !p-0">
-            <div class="flex flex-col gap-4 border-b border-gray-200 p-5 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between">
-                <div>
+        <section class="ui-panel hrd-employee-list overflow-hidden !p-0">
+            <div class="flex flex-col gap-4 border-b border-gray-200 p-4 dark:border-gray-700 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
+                <div class="max-w-2xl">
                     <h3 class="text-lg font-bold text-gray-900 dark:text-white">Daftar karyawan</h3>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Semua karyawan, termasuk akun nonaktif, ditampilkan. Nonaktifkan untuk memblokir login tanpa menghapus riwayat; aktifkan kembali kapan saja. Hapus permanen menghapus akun beserta riwayat absensi dan payroll.</p>
+                    <p class="mt-1 text-sm leading-6 text-gray-500 dark:text-gray-400">Kelola akun, lihat detail, atau ubah status tanpa menghapus riwayat karyawan.</p>
                 </div>
-                <form method="GET" action="{{ route('admin.employees.index') }}" class="flex gap-2">
+                <form method="GET" action="{{ route('admin.employees.index') }}" class="hrd-employee-filters">
                     <input type="hidden" name="employee_type" value="{{ $employeeType }}">
-                    <select name="employee_status" class="ui-control min-w-36">
+                    <select name="employee_status" class="ui-control min-w-0">
                         <option value="all" @selected($employeeStatus === 'all')>Semua status</option>
                         <option value="active" @selected($employeeStatus === 'active')>Aktif & menunggu</option>
                         <option value="inactive" @selected($employeeStatus === 'inactive')>Nonaktif</option>
                     </select>
-                    <input type="search" name="employee_search" value="{{ request('employee_search') }}" placeholder="Cari nama, email, ID"
-                           class="ui-control min-w-0 sm:w-64">
-                    <button type="submit" class="ui-button-secondary">Cari</button>
+                    <input type="search" name="employee_search" value="{{ request('employee_search') }}" placeholder="Cari nama, email, atau ID"
+                           class="ui-control min-w-0">
+                    <button type="submit" class="ui-button-secondary"><i class="fas fa-search" aria-hidden="true"></i><span>Cari</span></button>
                 </form>
             </div>
-            <nav class="flex gap-2 border-b border-gray-200 px-5 py-3 dark:border-gray-700" aria-label="Jenis karyawan">
+            <nav class="ui-tabs hrd-employee-type-tabs mx-4 my-3 w-fit sm:mx-5" aria-label="Jenis karyawan">
                 <a href="{{ route('admin.employees.index', array_filter([
                     'section' => 'employees',
                     'employee_type' => 'freelance',
                     'employee_status' => $employeeStatus,
                     'employee_search' => request('employee_search'),
                 ], fn ($value) => $value !== null && $value !== '')) }}"
-                   @class([
-                       'rounded-lg px-4 py-2 text-sm font-semibold',
-                       'bg-blue-600 text-white' => $employeeType === 'freelance',
-                       'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200' => $employeeType !== 'freelance',
-                   ])>
+                   @class(['ui-tab', 'active' => $employeeType === 'freelance'])
+                   @if ($employeeType === 'freelance') aria-current="page" @endif>
                     Mingguan ({{ $employeeCounts['freelance'] ?? 0 }})
                 </a>
                 <a href="{{ route('admin.employees.index', array_filter([
@@ -297,17 +316,14 @@
                     'employee_status' => $employeeStatus,
                     'employee_search' => request('employee_search'),
                 ], fn ($value) => $value !== null && $value !== '')) }}"
-                   @class([
-                       'rounded-lg px-4 py-2 text-sm font-semibold',
-                       'bg-blue-600 text-white' => $employeeType === 'organik',
-                       'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200' => $employeeType !== 'organik',
-                   ])>
+                   @class(['ui-tab', 'active' => $employeeType === 'organik'])
+                   @if ($employeeType === 'organik') aria-current="page" @endif>
                     Bulanan ({{ $employeeCounts['organik'] ?? 0 }})
                 </a>
             </nav>
 
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                <table class="hrd-employee-table min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                     <thead class="bg-gray-50 dark:bg-gray-900/50">
                         <tr>
                             <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Karyawan</th>

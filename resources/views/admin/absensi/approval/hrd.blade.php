@@ -26,15 +26,15 @@
             @endif
         @endforeach
 
-        <div class="ui-panel flex flex-wrap items-center gap-2 p-2" role="tablist" aria-label="Bagian HRD">
+        <div class="ui-tabs w-fit" role="tablist" aria-label="Bagian HRD">
             <button type="button" role="tab" id="hrd-tab-approvals" aria-controls="hrd-panel-approvals"
-                    :aria-selected="section === 'approvals'" @click="section = 'approvals'"
-                    class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+                    :aria-selected="section === 'approvals'" :class="{ 'active': section === 'approvals' }" @click="section = 'approvals'"
+                    class="ui-tab gap-2">
                 <i class="fas fa-clipboard-check"></i> Approval
             </button>
             <button type="button" role="tab" id="hrd-tab-employees" aria-controls="hrd-panel-employees"
-                    :aria-selected="section === 'employees'" @click="section = 'employees'"
-                    class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+                    :aria-selected="section === 'employees'" :class="{ 'active': section === 'employees' }" @click="section = 'employees'"
+                    class="ui-tab gap-2">
                 <i class="fas fa-users"></i> Data Karyawan
             </button>
         </div>
@@ -45,25 +45,32 @@
         </section>
 
         <section id="hrd-panel-approvals" x-show="section === 'approvals'" x-cloak role="tabpanel"
-                 aria-labelledby="hrd-tab-approvals" class="space-y-6">
-            <div class="ui-panel flex w-fit flex-wrap items-center gap-2">
-                @foreach (['pending' => 'Menunggu', 'approved' => 'Disetujui', 'rejected' => 'Ditolak'] as $filter => $label)
-                    <a href="{{ request()->fullUrlWithQuery(['section' => 'approvals', 'status' => $filter]) }}"
-                       class="rounded-xl px-5 py-2.5 text-sm font-bold {{ $status === $filter ? 'bg-emerald-600 text-white' : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700' }}">
-                        {{ $label }}
-                    </a>
-                @endforeach
-            </div>
-
-            <div class="ui-panel flex w-fit flex-wrap items-center gap-2" role="tablist" aria-label="Jenis pengajuan">
-                @foreach (['all' => 'Semua', 'izin' => 'Izin', 'cuti' => 'Cuti'] as $filter => $label)
-                    <a href="{{ request()->fullUrlWithQuery(['section' => 'approvals', 'request_category' => $filter]) }}"
-                       role="tab"
-                       aria-selected="{{ $category === $filter ? 'true' : 'false' }}"
-                       class="rounded-xl px-5 py-2.5 text-sm font-bold {{ $category === $filter ? 'bg-sky-700 text-white' : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700' }}">
-                        {{ $label }}
-                    </a>
-                @endforeach
+                 aria-labelledby="hrd-tab-approvals" class="space-y-5">
+            <div class="hrd-filter-bar">
+                <div>
+                    <p class="hrd-filter-label">Status</p>
+                    <nav class="ui-tabs" aria-label="Status pengajuan">
+                        @foreach (['pending' => 'Menunggu', 'approved' => 'Disetujui', 'rejected' => 'Ditolak'] as $filter => $label)
+                            <a href="{{ request()->fullUrlWithQuery(['section' => 'approvals', 'status' => $filter]) }}"
+                               @class(['ui-tab', 'active' => $status === $filter])
+                               @if ($status === $filter) aria-current="page" @endif>
+                                {{ $label }}
+                            </a>
+                        @endforeach
+                    </nav>
+                </div>
+                <div>
+                    <p class="hrd-filter-label">Jenis pengajuan</p>
+                    <nav class="ui-tabs" aria-label="Jenis pengajuan">
+                        @foreach (['all' => 'Semua', 'izin' => 'Izin', 'cuti' => 'Cuti'] as $filter => $label)
+                            <a href="{{ request()->fullUrlWithQuery(['section' => 'approvals', 'request_category' => $filter]) }}"
+                               @class(['ui-tab', 'active' => $category === $filter])
+                               @if ($category === $filter) aria-current="page" @endif>
+                                {{ $label }}
+                            </a>
+                        @endforeach
+                    </nav>
+                </div>
             </div>
 
             <section class="space-y-4">
