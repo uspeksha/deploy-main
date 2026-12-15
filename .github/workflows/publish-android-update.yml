@@ -45,7 +45,7 @@ jobs:
           tag = f"followme-v{version}-{build_number}"
           apk_name = f"followme-{version}-{build_number}.apk"
           release_apk_url = f"https://github.com/Labibluthfi11/followme/releases/download/{tag}/{apk_name}"
-          stable_download_url = "https://github.com/Labibluthfi11/followme/releases/latest/download/followme-latest.apk"
+          stable_download_url = f"https://sistemabsensi.followme.id/releases/followme-latest.apk?release={version}-{build_number}"
           if manifest.get("download_url") != stable_download_url:
               raise SystemExit("Updater manifest URL does not match the pinned production APK URL")
 
@@ -65,6 +65,7 @@ jobs:
             --output "$apk_path"
           test "$(stat -c '%s' "$apk_path")" -gt 50000000
           unzip -tq "$apk_path" >/dev/null
+          echo "APK_SHA256=$(sha256sum "$apk_path" | awk '{print $1}')" >> "$GITHUB_ENV"
           echo "MANIFEST_SHA256=$(sha256sum public/update.json | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - name: Validate production connection configuration
@@ -125,11 +126,131 @@ jobs:
             echo "The existing updater manifest is missing."
             exit 1
           fi
+          expected_apk_dir="$HOME/releases/followme/apks"
+          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          if [ "$actual_apk_dir" != "$expected_apk_dir" ]; then
+            echo "The app release APK mount does not match the expected release path."
+            exit 1
+          fi
+          if [ ! -d "$expected_apk_dir" ] || [ ! -f "$expected_apk_dir/followme-latest.apk" ]; then
+            echo "The existing app release APK or its directory is missing."
+            exit 1
+          fi
           if ! sudo -n true; then
             echo "Non-interactive sudo is required to publish into the protected updater directories."
             exit 1
           fi
-          echo "Verified healthy Sistem Absensi app and updater manifest mount."
+          echo "Verified healthy Sistem Absensi app, updater manifest, and release APK mounts."
+          REMOTE
+
+      - name: Transfer signed APK to a unique temporary file
+        run: |
+          set -euo pipefail
+          apk_path="$RUNNER_TEMP/${{ steps.release.outputs.apk_name }}"
+          apk_tmp="/tmp/followme-apk-${GITHUB_RUN_ID}.apk"
+          scp -i "$HOME/.ssh/production" -P "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            "$apk_path" "$PRODUCTION_USER@$PRODUCTION_HOST:$apk_tmp"
+
+      - name: Publish signed APK to the verified app release mount
+        id: publish_apk
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_BUILD: ${{ steps.release.outputs.build_number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "RELEASE_VERSION=$RELEASE_VERSION RELEASE_BUILD=$RELEASE_BUILD APK_SHA256=$APK_SHA256 APK_TMP=/tmp/followme-apk-$RUN_ID.apk RUN_ID=$RUN_ID bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+          app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "The verified app target changed before APK publication."
+            exit 1
+          fi
+          app_id="$app_ids"
+          apk_dir="$HOME/releases/followme/apks"
+          apk_path="$apk_dir/followme-latest.apk"
+          rollback_dir="$HOME/releases/followme/rollback"
+          backup="$rollback_dir/followme-latest.apk-$RUN_ID"
+          staged="$apk_path.tmp-$RUN_ID"
+          backup_created=0
+
+          cleanup() {
+            result=$?
+            trap - EXIT
+            sudo -n rm -f -- "$staged" "$APK_TMP"
+            if [ "$result" -ne 0 ] && [ "$backup_created" -eq 1 ]; then
+              sudo -n cp -p -- "$backup" "$apk_path"
+              echo "Restored the previous signed APK."
+            fi
+            exit "$result"
+          }
+          trap cleanup EXIT
+
+          if [ "$(docker port "$app_id" 80/tcp)" != "127.0.0.1:8081" ] ||
+             ! curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The existing Sistem Absensi app health check failed."
+            exit 1
+          fi
+          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          if [ "$actual_apk_dir" != "$apk_dir" ]; then
+            echo "The APK mount changed during publication; refusing to write."
+            exit 1
+          fi
+          if [ ! -f "$apk_path" ] || [ ! -f "$APK_TMP" ]; then
+            echo "The existing APK or transferred release APK is missing."
+            exit 1
+          fi
+          if [ "$(sha256sum "$APK_TMP" | awk '{print $1}')" != "$APK_SHA256" ]; then
+            echo "Transferred APK checksum did not match."
+            exit 1
+          fi
+          sudo -n install -d -m 0700 -- "$rollback_dir"
+          if sudo -n test -e "$backup" || sudo -n test -e "$staged"; then
+            echo "A temporary APK or rollback copy already exists for this run."
+            exit 1
+          fi
+
+          apk_size="$(stat -c '%s' "$APK_TMP")"
+          previous_apk_size="$(sudo -n stat -c '%s' "$apk_path")"
+          read -r apk_device available_apk_kb <<< "$(df -Pk "$apk_dir" | awk 'NR == 2 {print $1, $4}')"
+          read -r rollback_device available_rollback_kb <<< "$(df -Pk "$rollback_dir" | awk 'NR == 2 {print $1, $4}')"
+          if [ "$apk_device" = "$rollback_device" ]; then
+            required_kb=$(((apk_size + previous_apk_size + 16777216 + 1023) / 1024))
+            if [ "$available_apk_kb" -lt "$required_kb" ]; then
+              echo "Insufficient disk space to stage the signed APK and keep its rollback copy."
+              exit 1
+            fi
+          else
+            required_apk_kb=$(((apk_size + 16777216 + 1023) / 1024))
+            required_rollback_kb=$(((previous_apk_size + 16777216 + 1023) / 1024))
+            if [ "$available_apk_kb" -lt "$required_apk_kb" ] ||
+               [ "$available_rollback_kb" -lt "$required_rollback_kb" ]; then
+              echo "Insufficient disk space to stage the signed APK and keep its rollback copy."
+              exit 1
+            fi
+          fi
+
+          sudo -n cp -p -- "$apk_path" "$backup"
+          backup_created=1
+          sudo -n install -m 0600 -- "$APK_TMP" "$staged"
+          if [ "$(sudo -n sha256sum "$staged" | awk '{print $1}')" != "$APK_SHA256" ]; then
+            echo "Staged APK checksum did not match."
+            exit 1
+          fi
+          sudo -n chmod 0644 -- "$staged"
+          sudo -n mv -- "$staged" "$apk_path"
+          if [ "$(sudo -n sha256sum "$apk_path" | awk '{print $1}')" != "$APK_SHA256" ]; then
+            echo "Published APK checksum did not match."
+            exit 1
+          fi
+          echo "Published verified signed APK $RELEASE_VERSION ($RELEASE_BUILD) to the Sistem Absensi release mount."
           REMOTE
 
       - name: Transfer manifest to a unique temporary file
@@ -145,6 +266,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           RELEASE_BUILD: ${{ steps.release.outputs.build_number }}
+          APK_SHA256: ${{ env.APK_SHA256 }}
           RUN_ID: ${{ github.run_id }}
         run: |
           ssh \
@@ -169,6 +291,14 @@ jobs:
           actual_manifest="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/update.json"}}{{.Source}}{{end}}{{end}}' "$app_id")"
           if [ "$actual_manifest" != "$manifest_path" ]; then
             echo "Updater manifest mount changed during publication; refusing to write."
+            exit 1
+          fi
+          apk_dir="$HOME/releases/followme/apks"
+          apk_path="$apk_dir/followme-latest.apk"
+          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          if [ "$actual_apk_dir" != "$apk_dir" ] ||
+             [ "$(sudo -n sha256sum "$apk_path" | awk '{print $1}')" != "$APK_SHA256" ]; then
+            echo "The verified signed APK is not present at the expected app release mount."
             exit 1
           fi
           if [ "$(sha256sum "$MANIFEST_TMP" | awk '{print $1}')" != "$MANIFEST_SHA256" ]; then
@@ -202,7 +332,7 @@ jobs:
             exit 1
           fi
           echo "Published updater manifest for version $RELEASE_VERSION build $RELEASE_BUILD."
-          echo "Stable URL points to the GitHub latest signed APK asset."
+          echo "Stable URL points to the verified APK in the Sistem Absensi release mount."
           REMOTE
 
       - name: Verify the public updater endpoint
@@ -223,6 +353,14 @@ jobs:
                   raise SystemExit(f"Public updater manifest mismatch for {key}")
           print("Public updater endpoint serves the pinned signed release URL.")
           PY
+          curl --fail --location --retry 3 --silent --show-error \
+            "${{ steps.release.outputs.stable_download_url }}" \
+            --output "$RUNNER_TEMP/live-followme.apk"
+          if [ "$(sha256sum "$RUNNER_TEMP/live-followme.apk" | awk '{print $1}')" != "$APK_SHA256" ]; then
+            echo "Public APK endpoint does not serve the verified signed release."
+            exit 1
+          fi
+          echo "Public APK endpoint serves the verified signed release."
 
       - name: Restore the previous manifest if public verification failed
         if: failure() && steps.publish.outcome == 'success'
@@ -244,4 +382,34 @@ jobs:
           fi
           sudo -n cat "$backup" | sudo -n tee "$manifest_path" >/dev/null
           echo "Previous updater manifest restored."
+          REMOTE
+
+      - name: Restore the previous APK if publication failed
+        if: failure() && steps.publish_apk.outcome == 'success'
+        run: |
+          ssh \
+            -i "$HOME/.ssh/production" \
+            -p "$PRODUCTION_SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            "$PRODUCTION_USER@$PRODUCTION_HOST" \
+            "RUN_ID=${GITHUB_RUN_ID} bash -se" <<'REMOTE'
+          set -Eeuo pipefail
+          app_ids="$(docker ps --filter publish=8081 --filter label=com.docker.compose.project=followme-app --filter label=com.docker.compose.service=app --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one Sistem Absensi app container before APK rollback."
+            exit 1
+          fi
+          app_id="$app_ids"
+          apk_dir="$HOME/releases/followme/apks"
+          apk_path="$apk_dir/followme-latest.apk"
+          backup="$HOME/releases/followme/rollback/followme-latest.apk-$RUN_ID"
+          actual_apk_dir="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/www/html/public/releases"}}{{.Source}}{{end}}{{end}}' "$app_id")"
+          if [ "$actual_apk_dir" != "$apk_dir" ] || ! sudo -n test -f "$backup"; then
+            echo "The verified APK mount or rollback copy is unavailable."
+            exit 1
+          fi
+          sudo -n cp -p -- "$backup" "$apk_path"
+          echo "Previous signed APK restored."
           REMOTE
