@@ -379,6 +379,7 @@ jobs:
             restore_previous_app
             exit 1
           fi
+          migrations_completed=false
           for attempt in $(seq 1 30); do
             running_ids="$(docker ps \
               --filter publish=8081 \
@@ -388,9 +389,28 @@ jobs:
             if [ "$(printf '%s\n' "$running_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" = "1" ] &&
               [ "$(docker inspect --format='{{.Image}}' "$running_ids")" = "$release_image_id" ] &&
               curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+              if [ "$migrations_completed" = false ]; then
+                if ! docker exec "$running_ids" php artisan backup:run --only-db; then
+                  echo "Pre-migration database backup failed; restoring the previous app image."
+                  restore_previous_app
+                  exit 1
+                fi
+                if ! docker exec "$running_ids" php artisan migrate --force; then
+                  echo "Face enrollment migration failed; restoring the previous app image."
+                  restore_previous_app
+                  exit 1
+                fi
+                face_route_status="$(curl --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8081/api/v1/face/enrollment || true)"
+                if [ "$face_route_status" != "401" ]; then
+                  echo "Face enrollment API route returned HTTP ${face_route_status:-unavailable}; restoring the previous app image."
+                  restore_previous_app
+                  exit 1
+                fi
+                migrations_completed=true
+              fi
               login_page="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/login)"
               if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page"; then
-                echo "Sistem Absensi app release and login toggle are healthy. Previous image retained as $rollback_tag."
+                echo "Sistem Absensi release, login toggle, database migration, and face API route are healthy. Previous image retained as $rollback_tag."
                 echo "Previous login template retained at $login_backup."
                 exit 0
               fi
