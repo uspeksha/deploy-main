@@ -12,7 +12,8 @@ class FaceRecognitionService
 
     /**
      * @return array{status: string, embedding?: list<float>}
-        * @throws \Throwable
+     *
+     * @throws \Throwable
      */
     public function extractEmbedding(UploadedFile $photo): array
     {
@@ -58,7 +59,8 @@ class FaceRecognitionService
     /**
      * @param  list<float>  $registered
      * @param  list<float>  $candidate
-        * @throws \Throwable
+     *
+     * @throws \Throwable
      */
     public function cosineSimilarity(array $registered, array $candidate): float
     {
