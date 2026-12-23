@@ -128,28 +128,78 @@ jobs:
             -f compose.yaml
             -f compose.override.yaml
             -f compose.phpmyadmin.yaml)
+          app_container_ids="$(docker ps \
+            --filter publish=8081 \
+            --filter label=com.docker.compose.project=followme-app \
+            --filter label=com.docker.compose.service=app \
+            --format '{{.ID}}')"
+          if [ "$(printf '%s\n' "$app_container_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+            echo "Expected exactly one running Sistem Absensi app container; deployment skipped."
+            exit 1
+          fi
+          app_container="$app_container_ids"
+          if [ "$(docker port "$app_container" 80/tcp)" != "127.0.0.1:8081" ] ||
+            ! curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+            echo "The existing Sistem Absensi app target is unhealthy or has an unexpected port binding."
+            exit 1
+          fi
+          previous_image="$(docker inspect --format='{{.Image}}' "$app_container")"
+          restore_previous_app() {
+            docker tag "$previous_image" deploy-main:local
+            "${compose[@]}" up -d --no-deps app
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+                echo "Previous Sistem Absensi app image restored and healthy."
+                return 0
+              fi
+              sleep 2
+            done
+            echo "Previous app image restored, but its health check did not recover."
+            return 1
+          }
           git fetch origin main
           git merge --ff-only origin/main
 
-          previous_image="$(docker image inspect --format='{{.Id}}' deploy-main:local)"
           "${compose[@]}" build app
           if ! "${compose[@]}" up -d --no-deps app; then
-            docker tag "$previous_image" deploy-main:local
-            "${compose[@]}" up -d --no-deps app
+            restore_previous_app
             echo "Deployment failed; restored the previous app image."
             exit 1
           fi
 
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
-              echo "Sistem Absensi health check passed."
+            running_ids="$(docker ps \
+              --filter publish=8081 \
+              --filter label=com.docker.compose.project=followme-app \
+              --filter label=com.docker.compose.service=app \
+              --format '{{.ID}}')"
+            if [ "$(printf '%s\n' "$running_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" = "1" ] &&
+              [ "$(docker port "$running_ids" 80/tcp)" = "127.0.0.1:8081" ] &&
+              curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
+              app_container="$running_ids"
+              if ! docker exec "$app_container" php artisan backup:run --only-db; then
+                echo "Pre-migration database backup failed."
+                restore_previous_app
+                exit 1
+              fi
+              if ! docker exec "$app_container" php artisan migrate --force; then
+                echo "Database migration failed."
+                restore_previous_app
+                exit 1
+              fi
+              face_route_status="$(curl --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8081/api/v1/face/enrollment || true)"
+              if [ "$face_route_status" != "401" ]; then
+                echo "Face enrollment API route returned HTTP ${face_route_status:-unavailable}; restoring the previous app image."
+                restore_previous_app
+                exit 1
+              fi
+              echo "Sistem Absensi health check, database migration, and face API route passed."
               exit 0
             fi
             sleep 2
           done
 
-          docker tag "$previous_image" deploy-main:local
-          "${compose[@]}" up -d --no-deps app
+          restore_previous_app
           echo "Health check failed; restored the previous app image."
           exit 1
           REMOTE
