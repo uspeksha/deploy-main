@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Absensi;
+use App\Services\FaceEnrollmentRetentionService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -33,6 +34,10 @@ Schedule::call(function () {
 })->dailyAt('23:59');
 
 Schedule::command('attendance:notify-alfa-calls')->dailyAt('23:59');
+Schedule::call(fn () => app(FaceEnrollmentRetentionService::class)->expirePendingEnrollments())
+    ->dailyAt('02:00')
+    ->name('expire-pending-face-enrollments')
+    ->withoutOverlapping();
 
 // JADWAL BACKUP OTOMATIS (Setiap Hari Jam 12 Malam)
 Schedule::command('backup:run')

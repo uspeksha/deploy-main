@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AbsensiResource;
 use App\Models\Absensi;
 use App\Models\ActivityLog;
+use App\Models\FaceEnrollment;
 use App\Models\Holiday;
 use App\Models\Notification;
 use App\Services\AttendanceGeofence;
+use App\Services\FaceRecognitionService;
 use App\Services\FreelancePayrollCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class AbsensiController extends Controller
 {
@@ -42,8 +45,11 @@ class AbsensiController extends Controller
         return FreelancePayrollCalculator::lateMinutesFromCheckIn(Carbon::parse($checkInTime));
     }
 
-    public function absenMasuk(Request $request, AttendanceGeofence $geofence)
-    {
+    public function absenMasuk(
+        Request $request,
+        AttendanceGeofence $geofence,
+        FaceRecognitionService $faceRecognition,
+    ) {
         try {
             $request->validate([
                 'foto' => 'required|image|max:2048',
@@ -56,6 +62,16 @@ class AbsensiController extends Controller
 
             $user = Auth::user();
             $kategori = $user->kategori_absensi;
+
+            if ($request->status === 'hadir') {
+                $faceMatch = $this->faceMatchesAccount($request, $user->id, $faceRecognition);
+                if ($faceMatch instanceof JsonResponse) {
+                    return $faceMatch;
+                }
+                if (! $faceMatch) {
+                    return $this->faceVerificationRequiredResponse();
+                }
+            }
 
             if ($request->boolean('is_mocked')) {
                 return response()->json([
@@ -82,6 +98,7 @@ class AbsensiController extends Controller
                         'allowed_radius_meters' => (int) $geofenceConfig['radius_meters'],
                     ], 403);
                 }
+
             }
 
             $today = Carbon::today();
@@ -239,8 +256,11 @@ class AbsensiController extends Controller
         }
     }
 
-    public function absenPulang(Request $request, AttendanceGeofence $geofence)
-    {
+    public function absenPulang(
+        Request $request,
+        AttendanceGeofence $geofence,
+        FaceRecognitionService $faceRecognition,
+    ) {
         try {
             $request->validate([
                 'foto' => 'required|image|max:2048',
@@ -260,6 +280,15 @@ class AbsensiController extends Controller
             ]);
 
             $user = Auth::user();
+            if ($request->tipe !== 'sakit' && $request->tipe !== 'izin') {
+                $faceMatch = $this->faceMatchesAccount($request, $user->id, $faceRecognition);
+                if ($faceMatch instanceof JsonResponse) {
+                    return $faceMatch;
+                }
+                if (! $faceMatch) {
+                    return $this->faceVerificationRequiredResponse();
+                }
+            }
             if ($request->boolean('is_mocked')) {
                 return response()->json([
                     'message' => 'Absensi pulang ditolak karena perangkat melaporkan lokasi palsu.',
@@ -957,7 +986,7 @@ class AbsensiController extends Controller
         }
     }
 
-    public function absenLembur(Request $request)
+    public function absenLembur(Request $request, FaceRecognitionService $faceRecognition)
     {
         try {
             $request->validate([
@@ -990,6 +1019,13 @@ class AbsensiController extends Controller
             }
 
             $user = Auth::user();
+            $faceMatch = $this->faceMatchesAccount($request, $user->id, $faceRecognition);
+            if ($faceMatch instanceof JsonResponse) {
+                return $faceMatch;
+            }
+            if (! $faceMatch) {
+                return $this->faceVerificationRequiredResponse();
+            }
             $today = Carbon::today();
 
             $absensi = Absensi::where('user_id', $user->id)
@@ -1807,5 +1843,73 @@ class AbsensiController extends Controller
                 'message' => 'Terjadi kesalahan server. '.(config('app.debug') ? $e->getMessage() : ''),
             ], 500);
         }
+    }
+
+    private function faceMatchesAccount(
+        Request $request,
+        int $userId,
+        FaceRecognitionService $recognition,
+    ): bool|JsonResponse {
+        $enrollment = FaceEnrollment::query()
+            ->where('user_id', $userId)
+            ->first();
+        if (! $enrollment || $enrollment->status !== 'approved' || ! is_array($enrollment->template)) {
+            return ! config('face_verification.enforcement_enabled');
+        }
+
+        try {
+            $candidate = $recognition->extractEmbedding($request->file('foto'));
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => 'Pemeriksaan wajah sedang tidak tersedia. Hubungi HR untuk pemeriksaan manual.',
+                'code' => 'face_verification_unavailable',
+            ], 503);
+        }
+
+        if ($candidate['status'] === 'no_face' || $candidate['status'] === 'multiple_faces') {
+            return response()->json([
+                'message' => $candidate['status'] === 'no_face'
+                    ? 'Wajah tidak terdeteksi. Ambil selfie dengan wajah terlihat jelas.'
+                    : 'Terdeteksi lebih dari satu wajah. Pastikan hanya wajah Anda yang terlihat.',
+                'errors' => [
+                    'foto' => [
+                        $candidate['status'] === 'no_face'
+                            ? 'Wajah tidak terdeteksi. Ambil selfie dengan wajah terlihat jelas.'
+                            : 'Terdeteksi lebih dari satu wajah. Pastikan hanya wajah Anda yang terlihat.',
+                    ],
+                ],
+                'code' => $candidate['status'],
+            ], 422);
+        }
+        if ($candidate['status'] !== 'ok') {
+            return response()->json([
+                'message' => 'Foto tidak dapat diperiksa. Coba ambil selfie baru.',
+                'code' => 'face_image_invalid',
+            ], 422);
+        }
+
+        try {
+            return $recognition->cosineSimilarity(
+                $enrollment->template,
+                $candidate['embedding'],
+            ) >= (float) config('face_verification.minimum_similarity');
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => 'Data verifikasi wajah perlu diperiksa ulang oleh HR.',
+                'code' => 'face_template_invalid',
+            ], 503);
+        }
+    }
+
+    private function faceVerificationRequiredResponse(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Wajah tidak cocok atau belum disetujui. Silakan coba lagi atau hubungi HR untuk pemeriksaan manual.',
+            'code' => 'face_verification_required',
+        ], 403);
     }
 }
