@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\EmployeeHrDataController;
 use App\Http\Controllers\Admin\EmployeeHrRequestController as AdminEmployeeHrRequestController;
+use App\Http\Controllers\Admin\FaceEnrollmentAdminController;
 use App\Http\Controllers\Admin\HolidayController;
 use App\Http\Controllers\Admin\HrMasterDataController;
 use App\Http\Controllers\Admin\PayrollController;
@@ -59,6 +60,15 @@ Route::middleware(['auth', 'active.account'])->group(function () {
 });
 
 Route::middleware(['auth', 'active.account', 'admin', ActivityLogMiddleware::class])->prefix('admin')->group(function () {
+
+    Route::get('/face-enrollments', [FaceEnrollmentAdminController::class, 'index'])
+        ->name('admin.face-enrollments.index');
+    Route::get('/face-enrollments/{enrollment}/photo', [FaceEnrollmentAdminController::class, 'photo'])
+        ->whereNumber('enrollment')
+        ->name('admin.face-enrollments.photo');
+    Route::post('/face-enrollments/{enrollment}/decision', [FaceEnrollmentAdminController::class, 'decide'])
+        ->whereNumber('enrollment')
+        ->name('admin.face-enrollments.decision');
 
     Route::get('/hr-requests', [AdminEmployeeHrRequestController::class, 'index'])
         ->name('admin.hr-requests.index');

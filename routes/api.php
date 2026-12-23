@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AttendanceGeofenceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\EmployeeHrRequestController;
 use App\Http\Controllers\Api\EmployeePayrollController;
+use App\Http\Controllers\Api\FaceEnrollmentController;
 use App\Http\Controllers\Api\ForgotPasswordController;
 use App\Http\Controllers\Api\KpiIntegrationController;
 use App\Http\Controllers\Api\NotificationController;
@@ -60,6 +61,11 @@ Route::middleware('throttle:api')->prefix('v1')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/user', [AuthController::class, 'user']);
         Route::get('/attendance/geofence', [AttendanceGeofenceController::class, 'show']);
+        Route::get('/face/enrollment', [FaceEnrollmentController::class, 'show']);
+        Route::post('/face/enrollment', [FaceEnrollmentController::class, 'enroll'])
+            ->middleware('throttle:3,1');
+        Route::delete('/face/enrollment', [FaceEnrollmentController::class, 'withdraw'])
+            ->middleware('throttle:3,1');
         Route::get('/payroll/slips', [EmployeePayrollController::class, 'index']);
         Route::get('/payroll/slips/{item}/download', [EmployeePayrollController::class, 'download'])
             ->whereNumber('item')
