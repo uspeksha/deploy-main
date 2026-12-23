@@ -25,7 +25,7 @@ class FaceEnrollmentController extends Controller
 
         return response()->json([
             'data' => [
-                'status' => $enrollment?->status ?? 'not_registered',
+                'status' => $enrollment->status ?? 'not_registered',
                 'consented_at' => $enrollment?->consented_at?->toIso8601String(),
                 'submitted_at' => $enrollment?->submitted_at?->toIso8601String(),
                 'review_notes' => $enrollment?->status === 'rejected' ? $enrollment->review_notes : null,

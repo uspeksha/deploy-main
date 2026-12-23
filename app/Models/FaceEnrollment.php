@@ -2,9 +2,21 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property string $status
+ * @property list<float>|null $template
+ * @property Carbon $consented_at
+ * @property Carbon|null $consent_withdrawn_at
+ * @property Carbon|null $submitted_at
+ * @property Carbon|null $reviewed_at
+ * @property string|null $photo_ciphertext
+ * @property string|null $photo_mime
+ */
 class FaceEnrollment extends Model
 {
     protected $fillable = [
@@ -33,6 +45,14 @@ class FaceEnrollment extends Model
             'template' => 'encrypted:array',
             'photo_ciphertext' => 'encrypted',
         ];
+    }
+
+    /**
+     * @throws DecryptException
+     */
+    public function decryptedPhoto(): ?string
+    {
+        return $this->photo_ciphertext;
     }
 
     public function user(): BelongsTo

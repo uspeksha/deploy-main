@@ -34,7 +34,7 @@ class FaceEnrollmentAdminController extends Controller
         abort_unless($enrollment->status === 'pending' && $enrollment->photo_ciphertext, 404);
 
         try {
-            $photo = $enrollment->photo_ciphertext;
+            $photo = $enrollment->decryptedPhoto();
         } catch (Throwable $exception) {
             report($exception);
             abort(503, 'Foto pendaftaran tidak dapat dibuka.');
