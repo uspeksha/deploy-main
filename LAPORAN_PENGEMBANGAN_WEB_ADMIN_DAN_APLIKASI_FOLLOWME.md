@@ -39,11 +39,12 @@ Secara keseluruhan, pekerjaan mencakup alur absensi karyawan dari perangkat mobi
 - Pengelolaan kalender hari libur, termasuk sinkronisasi hari libur.
 - Pengelolaan profil karyawan dan data ketenagakerjaan dari web admin.
 
-### 2.4 Payroll freelance
+### 2.4 Payroll freelance dan organik
 
 - Pembuatan payroll per periode dengan status **Draft → Menunggu Persetujuan → Disetujui → Dibayarkan**.
-- Periode payroll membagi bulan menjadi tanggal 1–15 dan tanggal 16 sampai hari terakhir bulan tersebut.
-- Perhitungan menggunakan catatan hadir yang disetujui, dengan tarif harian Rp120.000 dan potongan keterlambatan Rp7.500 untuk setiap akumulasi penuh 30 menit yang tercatat.
+- Payroll freelance memakai dua periode dalam bulan (tanggal 1–15 dan tanggal 16 sampai akhir bulan); payroll organik memakai satu periode penuh (tanggal 1 sampai akhir bulan).
+- Perhitungan memakai catatan hadir yang disetujui dan tarif harian per karyawan. Potongan keterlambatan Rp7.500 berlaku untuk setiap akumulasi penuh 30 menit yang tercatat.
+- Tarif payroll bulanan organik mengikuti tarif efektif pada setiap tanggal hadir; freelance tetap menggunakan alur dan periode yang sudah ada.
 - Snapshot payroll menyimpan rincian periode dan karyawan; periode yang sudah dibayarkan dikunci.
 - Pembatalan payroll yang belum dibayar, pencatatan koreksi, dan rekonsiliasi manual tersedia agar perubahan tidak menimpa slip lama.
 - HRD dapat melihat detail, mengekspor data periode ke Excel, melihat/mencetak slip, dan mengunduh slip PDF.

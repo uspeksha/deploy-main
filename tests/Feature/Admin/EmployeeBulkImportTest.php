@@ -32,7 +32,7 @@ function employeeImportUpload(array $overrides = [], array $headers = [], array 
         'BCA',
         '001234567890',
         'Imported Employee',
-        '',
+        '120000',
     ];
     $fieldIndexes = ['employment_type' => 6, 'daily_rate' => 14];
     foreach ($overrides as $field => $value) {
@@ -95,6 +95,9 @@ it('previews an Excel file and only creates employee accounts after confirmation
         ->and($employee->nik)->toBe('1234567890123456')
         ->and($employee->bank_account_number)->toBe('001234567890')
         ->and($employee->employmentHistories()->sole()->start_date->toDateString())
+        ->toBe(now()->subYear()->toDateString())
+        ->and($employee->salaryRates()->sole()->daily_rate)->toBe(120000)
+        ->and($employee->salaryRates()->sole()->effective_at->toDateString())
         ->toBe(now()->subYear()->toDateString());
 
     Mail::assertSent(EmployeeRegistrationMail::class, fn (EmployeeRegistrationMail $mail) => $mail->hasTo($employee->email));
@@ -160,7 +163,7 @@ it('blocks confirmation when any imported row is invalid and creates no partial 
         'BCA',
         '1234567890',
         'Invalid Employee',
-        '',
+        '120000',
     ];
     $spreadsheet = new Spreadsheet;
     $sheet = $spreadsheet->getActiveSheet();
@@ -172,7 +175,7 @@ it('blocks confirmation when any imported row is invalid and creates no partial 
     $valid = [
         'EMP-IMPORT-001', 'Valid Employee', 'valid.employee@example.com', '081234567890',
         'Jl. Merdeka No. 1, Jakarta', 'Operasional', 'organik', now()->subYear()->toDateString(),
-        'office', '1234567890123456', 'female', 'BCA', '1234567890', 'Valid Employee', '',
+        'office', '1234567890123456', 'female', 'BCA', '1234567890', 'Valid Employee', '120000',
     ];
     $sheet->fromArray([$headers, $valid, $invalidRow], null, 'A1');
     foreach (['A2', 'J2', 'M2', 'A3', 'J3', 'M3'] as $coordinate) {

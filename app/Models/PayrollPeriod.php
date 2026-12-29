@@ -16,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class PayrollPeriod extends Model
 {
+    public const PERIOD_MONTHLY = 3;
+
     public const STATUS_DRAFT = 'draft';
 
     public const STATUS_EXPORTED = 'exported';
@@ -102,6 +104,18 @@ class PayrollPeriod extends Model
 
     public function getLabelAttribute(): string
     {
+        if ((int) $this->period_number === self::PERIOD_MONTHLY) {
+            $label = sprintf(
+                '%s %d - Bulanan (%s–%s)',
+                Carbon::create($this->year, $this->month, 1)->translatedFormat('F'),
+                $this->year,
+                $this->start_date->format('d M'),
+                $this->end_date->format('d M'),
+            );
+
+            return $this->revision > 1 ? $label.' - Dibuat Ulang' : $label;
+        }
+
         $label = sprintf(
             '%s %d - Minggu %d (%s–%s)',
             Carbon::create($this->year, $this->month, 1)->translatedFormat('F'),

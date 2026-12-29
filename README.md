@@ -38,24 +38,25 @@ Dashboard admin menampilkan jumlah karyawan aktif laki-laki, perempuan, dan yang
 
 HRD dapat mengunduh template CSV dari bagian **Data Karyawan**, mengisi satu baris per karyawan, lalu mengunggah file `.xlsx` atau `.csv` (maksimal 500 baris dan 10 MB). Impor menampilkan pratinjau dan validasi sebelum akun dibuat; bila ada baris bermasalah, seluruh batch harus diperbaiki dan diunggah kembali. Email dan Employee ID yang sudah terdaftar atau duplikat dalam file ditolak.
 
-Kolom wajib: `Employee ID`, `Full Name`, `Email`, `Mobile Phone`, `Residential Address`, `Department`, `Employment Type`, `Join Date`, `Work Location`, `NIK`, `Bank Name`, `Bank Account`, dan `Bank Account Holder`. `Gender` dan `Daily Rate` juga tersedia; tarif wajib untuk karyawan freelance dan harus berupa angka bulat tanpa simbol mata uang. Jenis karyawan yang diterima adalah `organik` atau `freelance`, lokasi `office` atau `produksi`, dan bank `BCA` atau `BRI`. Kolom `Organization` dapat digunakan sebagai departemen, tetapi HRD harus mengonfirmasi pemetaan tersebut saat pratinjau.
+Kolom wajib: `Employee ID`, `Full Name`, `Email`, `Mobile Phone`, `Residential Address`, `Department`, `Employment Type`, `Join Date`, `Work Location`, `NIK`, `Bank Name`, `Bank Account`, `Bank Account Holder`, dan `Daily Rate`. Tarif harus berupa angka bulat tanpa simbol mata uang. Jenis karyawan yang diterima adalah `organik` atau `freelance`, lokasi `office` atau `produksi`, dan bank `BCA` atau `BRI`. Kolom `Organization` dapat digunakan sebagai departemen, tetapi HRD harus mengonfirmasi pemetaan tersebut saat pratinjau.
 
 Pastikan NIK memang NIK 16 digit (bukan NPWP) dan simpan Employee ID, nomor telepon, NIK, serta nomor rekening sebagai teks di Excel agar angka nol atau digit tidak hilang. Data pratinjau disimpan sementara dalam cache terenkripsi selama maksimal satu jam. Akun dibuat nonaktif lebih dulu; hanya akun yang email akses sementaranya berhasil dikirim yang diaktifkan. Jika pengiriman gagal, HRD dapat mengirim ulang akses dari daftar karyawan.
 
-## Payroll Freelance
+## Payroll Mingguan dan Bulanan
 
-Payroll is available to HRD accounts from the **Payroll Freelance** sidebar menu. It uses approved, non-mocked `hadir` attendance records and counts at most one approved check-in per employee per local work date. Absences and unapproved records are not paid.
+Payroll is available to HRD accounts from the **Penggajian Karyawan** sidebar menu. It uses approved, non-mocked `hadir` attendance records and counts at most one approved check-in per employee per local work date. Absences and unapproved records are not paid.
 
-- Minggu 1 covers the 1st–15th; Minggu 2 covers the 16th through the actual last day of the selected month.
-- The daily rate is Rp120.000. A full 30 minutes of stored lateness per work date deducts Rp7.500; other deductions are not added automatically.
-- HRD enters the daily rate without setting an effective time; a changed rate takes effect immediately and rate history is retained.
+- Payroll **Mingguan** applies to freelance employees. Its existing periods are Minggu 1 (the 1st–15th) and Minggu 2 (the 16th through the actual last day of the selected month).
+- Payroll **Bulanan** applies only to approved organik employees and covers the 1st through the actual last day of the selected month. Each approved attendance date must have an effective daily rate for that employee before HRD can generate the period.
+- Each employee has an individually configured daily rate in Data Karyawan; Rp120.000 is only the legacy/default rate, not a universal monthly salary. Gross pay is that employee's effective daily rate for each approved attendance date in the period.
+- A full 30 minutes of stored lateness per work date deducts Rp7.500; other deductions are not added automatically.
+- HRD records each employee's daily rate and effective date; rate history is retained.
 - The current attendance system stores lateness against its fixed 08:00 baseline. Payroll snapshots this stored value and labels the baseline; it does not recalculate or change attendance records.
 - Each period can be generated only once as a snapshot. Drafts move through **Draft → Menunggu Persetujuan → Disetujui → Dibayarkan**. “Dibayarkan” is a manual confirmation with a required reference, not a bank transfer.
-- Unpaid payroll displays, Excel exports, and slips use the employee’s latest effective daily rate and recalculate gross and take-home pay. Paid payroll retains its original snapshot.
+- Unpaid freelance payroll displays, exports, and slips recalculate from the latest effective daily rate; monthly payroll uses the rate effective on each approved attendance date. Paid payroll retains its original snapshot.
 - When HRD confirms a period as paid, each employee linked to a payroll slip receives an in-app inbox notification. Opening it goes to the employee's own payslip list; unpaid periods and other employees' slips are not exposed by the notification.
 - Unpaid periods can be cancelled with a reason and recreated as a new draft for the same period using the **Buat Payroll Baru** action. The cancelled payroll remains in history, and the recreation is recorded automatically. Paid snapshots remain locked; any post-payment difference must be entered and settled through the manual reconciliation log and does not change the original slip or trigger a payment.
 - HRD can review details, export the period to Excel, preview/print a slip, and download its PDF. The Excel export includes bank, account number, and account-holder name from the employee profile; handle the file as confidential financial data. Employees cannot access another person’s slip through this admin feature.
-- Unpaid payroll views, Excel exports, and slips use the employee’s latest effective daily rate in **Data Karyawan** for the selected period’s daily rate and recalculated gross and take-home pay. Paid payroll keeps its original snapshot; no saved payroll amounts are rewritten.
 
 ## Production Deployment
 

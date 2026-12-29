@@ -145,7 +145,8 @@ class EmployeeController extends Controller
             'bank_name' => ['required', 'in:BCA,BRI'],
             'bank_account_number' => ['required', 'string', 'max:40'],
             'bank_account_name' => ['required', 'string', 'max:255'],
-            'daily_rate' => ['required_if:employment_type,freelance', 'nullable', 'integer', 'min:1', 'max:100000000'],
+            'daily_rate' => ['nullable', 'integer', 'min:1', 'max:100000000'],
+            'effective_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
         ]);
 
         if ($validator->fails()) {
@@ -191,11 +192,16 @@ class EmployeeController extends Controller
             }
         }
 
+        $rateEffectiveAt = $dailyRate === null
+            ? null
+            : ($effectiveAt ?? $user->nextSalaryRateEffectiveAt());
+        $hasRateAtEffectiveDate = $rateEffectiveAt !== null && $user->salaryRates()
+            ->where('effective_at', '<=', $rateEffectiveAt)
+            ->exists();
         $saveDailyRate = $dailyRate !== null
-            && ($user->employment_type !== 'freelance'
-                || $user->dailyRateAt() !== (int) $dailyRate);
+            && (! $hasRateAtEffectiveDate || $user->dailyRateAt($rateEffectiveAt) !== (int) $dailyRate);
 
-        DB::transaction(function () use ($user, $validated, $employmentTypeChanged, $employmentStartDate, $saveDailyRate, $dailyRate, $effectiveAt): void {
+        DB::transaction(function () use ($user, $validated, $employmentTypeChanged, $employmentStartDate, $saveDailyRate, $dailyRate, $rateEffectiveAt): void {
             if ($employmentTypeChanged) {
                 $newStartDate = Carbon::parse($employmentStartDate)->startOfDay();
                 $user->employmentHistories()
@@ -213,7 +219,7 @@ class EmployeeController extends Controller
             if ($saveDailyRate) {
                 $user->salaryRates()->create([
                     'daily_rate' => $dailyRate,
-                    'effective_at' => $effectiveAt ?? $user->nextSalaryRateEffectiveAt(),
+                    'effective_at' => $rateEffectiveAt,
                     'recorded_by' => auth()->id(),
                 ]);
             }

@@ -116,6 +116,8 @@ it('restricts payroll to HRD and generates an immutable snapshot from approved f
     $this->get(route('admin.payroll.index', ['period_id' => $period->id]))
         ->assertOk()
         ->assertSee('min-w-0 flex-1 lg:ml-[19rem]', false)
+        ->assertSee('Penggajian Karyawan')
+        ->assertDontSee('Alur singkat')
         ->assertSee('Rincian Payroll')
         ->assertSee(route('admin.payroll.index', ['period_id' => $period->id]).'#rincian-payroll')
         ->assertSee('Unduh Excel')
@@ -253,6 +255,109 @@ it('uses each attendance date rate in payroll snapshots and leaves generated pay
     } finally {
         unlink($temporaryFile);
     }
+});
+
+it('generates monthly payroll for organik employees using attendance-date rates', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create([
+        'employment_type' => 'organik',
+        'registration_status' => 'approved',
+        'is_active' => true,
+        'id_karyawan' => 'ORG-MONTHLY-001',
+    ]);
+    $noAttendanceEmployee = User::factory()->create([
+        'employment_type' => 'organik',
+        'registration_status' => 'approved',
+        'is_active' => true,
+    ]);
+    $freelanceEmployee = User::factory()->create([
+        'employment_type' => 'freelance',
+        'registration_status' => 'approved',
+        'is_active' => true,
+    ]);
+
+    $employee->salaryRates()->create([
+        'daily_rate' => 100000,
+        'effective_at' => '2026-10-03 00:00:00',
+        'recorded_by' => $hrd->id,
+    ]);
+    $noAttendanceEmployee->salaryRates()->create([
+        'daily_rate' => 100000,
+        'effective_at' => '2026-10-01 00:00:00',
+        'recorded_by' => $hrd->id,
+    ]);
+    $employee->salaryRates()->create([
+        'daily_rate' => 150000,
+        'effective_at' => '2026-10-04 00:00:00',
+        'recorded_by' => $hrd->id,
+    ]);
+    createPayrollAttendance($employee, '2026-10-03');
+    createPayrollAttendance($employee, '2026-10-04', 30);
+    createPayrollAttendance($employee, '2026-10-31');
+    createPayrollAttendance($freelanceEmployee, '2026-10-01');
+
+    $this->actingAs($hrd)
+        ->post(route('admin.payroll.store'), [
+            'year' => 2026,
+            'month' => 10,
+            'period_number' => 3,
+        ])
+        ->assertRedirect();
+
+    $period = PayrollPeriod::query()
+        ->where('year', 2026)
+        ->where('month', 10)
+        ->where('period_number', PayrollPeriod::PERIOD_MONTHLY)
+        ->firstOrFail();
+    $item = $period->items()->where('user_id', $employee->id)->firstOrFail();
+    $noAttendanceItem = $period->items()->where('user_id', $noAttendanceEmployee->id)->firstOrFail();
+
+    expect($period->start_date->toDateString())->toBe('2026-10-01')
+        ->and($period->end_date->toDateString())->toBe('2026-10-31')
+        ->and($period->items()->count())->toBe(2)
+        ->and($item->employment_type)->toBe('organik')
+        ->and($item->slip_number)->toContain('-M-')
+        ->and($item->work_days)->toBe(3)
+        ->and($item->gross_pay)->toBe(400000)
+        ->and($item->late_deduction)->toBe(7500)
+        ->and($item->net_pay)->toBe(392500)
+        ->and(array_column($item->attendance_snapshot['daily_details'], 'daily_rate'))
+        ->toBe([100000, 150000, 150000])
+        ->and($noAttendanceItem->work_days)->toBe(0)
+        ->and($noAttendanceItem->gross_pay)->toBe(0)
+        ->and($period->items()->where('user_id', $freelanceEmployee->id)->exists())->toBeFalse();
+
+    $employee->salaryRates()
+        ->where('effective_at', '2026-10-04 00:00:00')
+        ->update(['daily_rate' => 175000]);
+    $item->refresh();
+
+    expect($item->currentDailyRate())->toBe('Tarif')
+        ->and($item->currentGrossPay())->toBe(450000)
+        ->and($item->currentNetPay())->toBe(442500);
+});
+
+it('blocks monthly payroll when an attendance date has no effective organik rate', function () {
+    $hrd = User::factory()->create(['role' => 'hrd']);
+    $employee = User::factory()->create([
+        'employment_type' => 'organik',
+        'registration_status' => 'approved',
+        'is_active' => true,
+    ]);
+    createPayrollAttendance($employee, '2026-10-10');
+
+    $this->actingAs($hrd)
+        ->from(route('admin.payroll.index'))
+        ->post(route('admin.payroll.store'), [
+            'year' => 2026,
+            'month' => 10,
+            'period_number' => 3,
+        ])
+        ->assertRedirect(route('admin.payroll.index'))
+        ->assertSessionHasErrors('period_number');
+
+    expect(PayrollPeriod::query()->where('period_number', PayrollPeriod::PERIOD_MONTHLY)->exists())
+        ->toBeFalse();
 });
 
 it('preserves the original rate and pay amounts for paid payroll snapshots', function () {

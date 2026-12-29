@@ -45,7 +45,7 @@ class PayrollGenerationService
 
             User::query()
                 ->with('salaryRates')
-                ->where('employment_type', 'freelance')
+                ->where('employment_type', $periodNumber === PayrollPeriod::PERIOD_MONTHLY ? 'organik' : 'freelance')
                 ->where('registration_status', 'approved')
                 ->where('role', 'user')
                 ->orderBy('id')
@@ -64,8 +64,15 @@ class PayrollGenerationService
      */
     public function periodBounds(int $year, int $month, int $periodNumber): array
     {
-        if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12 || ! in_array($periodNumber, [1, 2], true)) {
+        if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12 || ! in_array($periodNumber, [1, 2, PayrollPeriod::PERIOD_MONTHLY], true)) {
             throw new \InvalidArgumentException('Payroll period is invalid.');
+        }
+
+        if ($periodNumber === PayrollPeriod::PERIOD_MONTHLY) {
+            return [
+                Carbon::create($year, $month, 1)->startOfDay(),
+                Carbon::create($year, $month, 1)->endOfMonth()->endOfDay(),
+            ];
         }
 
         $start = Carbon::create($year, $month, $periodNumber === 1 ? 1 : 16)->startOfDay();
@@ -204,11 +211,14 @@ class PayrollGenerationService
 
         $workDays = count($attendanceDates);
         $totals = $this->calculateTotals($workDays, $lateMinutesByWorkday, $dailyRates);
+        $periodCode = (int) $period->period_number === PayrollPeriod::PERIOD_MONTHLY
+            ? 'M'
+            : 'W'.$period->period_number;
         $slipNumber = sprintf(
-            'FM-%04d%02d-W%d-%06d',
+            'FM-%04d%02d-%s-%06d',
             $period->year,
             $period->month,
-            $period->period_number,
+            $periodCode,
             $employee->id,
         );
         if ($period->revision > 1) {

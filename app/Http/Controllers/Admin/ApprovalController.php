@@ -264,13 +264,11 @@ class ApprovalController extends Controller
                         'start_date' => $row['start_date'],
                     ]);
 
-                    if ($user->employment_type === 'freelance') {
-                        $user->salaryRates()->create([
-                            'daily_rate' => (int) $row['daily_rate'],
-                            'effective_at' => now(),
-                            'recorded_by' => auth()->id(),
-                        ]);
-                    }
+                    $user->salaryRates()->create([
+                        'daily_rate' => (int) $row['daily_rate'],
+                        'effective_at' => Carbon::parse($row['start_date'])->startOfDay(),
+                        'recorded_by' => auth()->id(),
+                    ]);
 
                     $accounts[] = [$user, $temporaryPassword];
                 }
@@ -381,7 +379,7 @@ class ApprovalController extends Controller
             'bank_name' => ['required', 'in:BCA,BRI'],
             'bank_account_number' => ['required', 'string', 'max:40'],
             'bank_account_name' => ['required', 'string', 'max:255'],
-            'daily_rate' => ['required_if:employment_type,freelance', 'nullable', 'integer', 'min:1', 'max:100000000'],
+            'daily_rate' => ['required', 'integer', 'min:1', 'max:100000000'],
         ]);
 
         if ($validator->fails()) {
@@ -417,13 +415,11 @@ class ApprovalController extends Controller
                 'start_date' => $startDate,
             ]);
 
-            if ($user->employment_type === 'freelance') {
-                $user->salaryRates()->create([
-                    'daily_rate' => $dailyRate,
-                    'effective_at' => now(),
-                    'recorded_by' => auth()->id(),
-                ]);
-            }
+            $user->salaryRates()->create([
+                'daily_rate' => $dailyRate,
+                'effective_at' => Carbon::parse($startDate)->startOfDay(),
+                'recorded_by' => auth()->id(),
+            ]);
 
             return $user;
         });
@@ -457,7 +453,7 @@ class ApprovalController extends Controller
         $this->ensureHrdApprover();
         abort_unless(
             $user->registration_status === 'approved'
-                && $user->kategori_absensi === 'freelance',
+                && in_array($user->employment_type, ['organik', 'freelance'], true),
             404,
         );
 

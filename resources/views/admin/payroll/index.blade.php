@@ -7,8 +7,10 @@
                         <i class="fas fa-file-invoice-dollar"></i>
                     </span>
                     <div>
-                        <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Payroll Mingguan</h2>
-                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Rekap payroll dari data absensi valid, siap diunduh langsung.</p>
+                        <h2 class="text-2xl font-bold text-gray-800 dark:text-white">Penggajian Karyawan</h2>
+                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                            Kelola payroll Mingguan untuk freelance dan Bulanan untuk karyawan organik.
+                        </p>
                     </div>
                 </div>
             </div>
@@ -47,7 +49,7 @@
         $defaultPeriodNumber = $canRecreatePeriod ? $selectedPeriod->period_number : 1;
     @endphp
 
-    <div class="ui-page min-w-0 w-full">
+    <div class="ui-page hrd-workspace min-w-0 w-full">
         <div class="min-w-0 space-y-6">
             @foreach (['success' => 'emerald', 'warning' => 'amber', 'error' => 'rose'] as $flash => $color)
                 @if (session($flash))
@@ -64,6 +66,34 @@
                         @endforeach
                     </ul>
                 </div>
+            @endif
+
+            @if ($selectedPeriod)
+                <section aria-label="Ringkasan payroll periode terpilih" class="space-y-3">
+                    <div class="flex flex-wrap items-end justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Ringkasan periode terpilih</p>
+                            <h3 class="mt-1 text-lg font-bold tracking-tight text-slate-900 dark:text-white">{{ $selectedPeriod->label }}</h3>
+                        </div>
+                        <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold {{ $statusClasses[$selectedPeriod->status] ?? $statusClasses['draft'] }}">
+                            {{ $statusLabels[$selectedPeriod->status] ?? $selectedPeriod->status }}
+                        </span>
+                    </div>
+                    <div class="hrd-summary-grid">
+                        <article class="hrd-summary-card">
+                            <span class="hrd-summary-card-label">Gaji bruto</span>
+                            <strong class="hrd-summary-card-value">{{ $money($totals['gross_pay']) }}</strong>
+                        </article>
+                        <article class="hrd-summary-card">
+                            <span class="hrd-summary-card-label">Total potongan</span>
+                            <strong class="hrd-summary-card-value">{{ $money($totals['late_deduction'] + $totals['other_deductions']) }}</strong>
+                        </article>
+                        <article class="hrd-summary-card">
+                            <span class="hrd-summary-card-label">Gaji bersih</span>
+                            <strong class="hrd-summary-card-value">{{ $money($totals['net_pay']) }}</strong>
+                        </article>
+                    </div>
+                </section>
             @endif
 
             <section class="{{ $panelClasses }}">
@@ -116,6 +146,7 @@
                         <select id="payroll-half" name="period_number" class="{{ $fieldClasses }}">
                             <option value="1" @selected((int) old('period_number', $defaultPeriodNumber) === 1)>Minggu 1 (1–15)</option>
                             <option value="2" @selected((int) old('period_number', $defaultPeriodNumber) === 2)>Minggu 2 (16–akhir bulan)</option>
+                            <option value="{{ \App\Models\PayrollPeriod::PERIOD_MONTHLY }}" @selected((int) old('period_number', $defaultPeriodNumber) === \App\Models\PayrollPeriod::PERIOD_MONTHLY)>Bulanan (organik, 1–akhir bulan)</option>
                         </select>
                         @error('period_number')<p class="mt-1 text-sm text-rose-600">{{ $message }}</p>@enderror
                     </div>

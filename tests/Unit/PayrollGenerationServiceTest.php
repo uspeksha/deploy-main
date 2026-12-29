@@ -29,8 +29,21 @@ it('uses the actual last day for February and 30-day months', function () {
         ->and($aprilEnd->toDateString())->toBe('2026-04-30');
 });
 
+it('uses the full calendar month for monthly payroll', function () {
+    $service = new PayrollGenerationService;
+
+    [$start, $end] = $service->periodBounds(2028, 2, 3);
+
+    expect($start->toDateString())->toBe('2028-02-01')
+        ->and($end->toDateString())->toBe('2028-02-29');
+});
+
 it('rejects invalid payroll periods', function () {
     (new PayrollGenerationService)->periodBounds(2026, 13, 1);
+})->throws(InvalidArgumentException::class);
+
+it('rejects unsupported payroll period numbers', function () {
+    (new PayrollGenerationService)->periodBounds(2026, 10, 4);
 })->throws(InvalidArgumentException::class);
 
 it('calculates daily pay and full 30-minute late blocks on the backend', function () {

@@ -165,7 +165,7 @@ class EmployeeImportService
                     'bank_name' => ['required', 'in:BCA,BRI'],
                     'bank_account_number' => ['required', 'string', 'max:40'],
                     'bank_account_name' => ['required', 'string', 'max:255'],
-                    'daily_rate' => ['required_if:employment_type,freelance', 'nullable', 'integer', 'min:1', 'max:100000000'],
+                    'daily_rate' => ['required', 'integer', 'min:1', 'max:100000000'],
                 ], [
                     'name.required' => 'Nama lengkap wajib diisi.',
                     'email.required' => 'Email wajib diisi.',
@@ -180,7 +180,7 @@ class EmployeeImportService
                     'work_location.in' => 'Lokasi kerja harus office atau produksi.',
                     'nik.digits' => 'NIK harus tepat 16 digit.',
                     'bank_name.in' => 'Bank hanya mendukung BCA atau BRI.',
-                    'daily_rate.required_if' => 'Tarif harian wajib diisi untuk karyawan Mingguan.',
+                    'daily_rate.required' => 'Tarif harian wajib diisi untuk semua karyawan.',
                     'daily_rate.integer' => 'Tarif harian harus berupa angka bulat tanpa simbol mata uang.',
                 ]);
                 $rowErrors = $validator->errors()->all();

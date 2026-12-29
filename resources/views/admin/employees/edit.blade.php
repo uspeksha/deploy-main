@@ -142,14 +142,15 @@
                     <x-text-input id="employee_account_name" name="bank_account_name" class="mt-1 w-full ui-control" :value="old('bank_account_name', $user->bank_account_name)" required />
                     <x-input-error :messages="$errors->get('bank_account_name')" class="mt-2" />
                 </div>
-                <div x-show="employmentType === 'freelance'" x-cloak>
-                    <x-input-label for="employee_daily_rate" value="Tarif harian Mingguan (Rp)" />
-                    <x-text-input id="employee_daily_rate" name="daily_rate" type="number" min="1" max="100000000" x-bind:required="employmentType === 'freelance'" x-bind:disabled="employmentType !== 'freelance'" class="mt-1 w-full ui-control" :value="old('daily_rate', $dailyRate)" />
+                <div>
+                    <x-input-label for="employee_daily_rate" value="Tarif harian payroll (Rp)" />
+                    <x-text-input id="employee_daily_rate" name="daily_rate" type="number" min="1" max="100000000" required class="mt-1 w-full ui-control" :value="old('daily_rate', $dailyRate)" />
                     <x-input-error :messages="$errors->get('daily_rate')" class="mt-2" />
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Tarif ini menjadi dasar hitungan harian sesuai jenis payroll karyawan.</p>
                 </div>
-                <div x-show="employmentType === 'freelance'" x-cloak>
+                <div>
                     <x-input-label for="employee_effective_at" value="Tarif berlaku mulai" />
-                    <x-text-input id="employee_effective_at" name="effective_at" type="datetime-local" x-bind:required="employmentType === 'freelance'" x-bind:disabled="employmentType !== 'freelance'" class="mt-1 w-full ui-control" :value="old('effective_at', $effectiveAt)" />
+                    <x-text-input id="employee_effective_at" name="effective_at" type="datetime-local" required class="mt-1 w-full ui-control" :value="old('effective_at', $effectiveAt)" />
                     <x-input-error :messages="$errors->get('effective_at')" class="mt-2" />
                 </div>
                 <div class="sm:col-span-2">

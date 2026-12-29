@@ -108,7 +108,7 @@
                     'Cabang' => $user->branch?->name,
                     'Jabatan' => $user->position?->name,
                     'Lokasi kerja' => $workLocation,
-                    'Tarif harian Mingguan' => $user->employment_type === 'freelance'
+                    'Tarif harian payroll' => in_array($user->employment_type, ['organik', 'freelance'], true)
                         ? 'Rp '.number_format($dailyRate, 0, ',', '.')
                         : null,
                     'Status PTKP' => $user->profile?->ptkpStatus?->code,

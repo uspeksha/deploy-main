@@ -302,6 +302,10 @@ class PayrollSummarySheet extends DefaultValueBinder implements FromCollection, 
 
     public function title(): string
     {
-        return substr(sprintf('Payroll_%04d_%02d_W%d', $this->period->year, $this->period->month, $this->period->period_number), 0, 31);
+        $periodCode = (int) $this->period->period_number === PayrollPeriod::PERIOD_MONTHLY
+            ? 'Bulanan'
+            : 'W'.$this->period->period_number;
+
+        return substr(sprintf('Payroll_%04d_%02d_%s', $this->period->year, $this->period->month, $periodCode), 0, 31);
     }
 }

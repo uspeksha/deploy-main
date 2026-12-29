@@ -9,8 +9,10 @@ use App\Models\Notification;
 use App\Models\PayrollCorrection;
 use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
+use App\Models\User;
 use App\Services\PayrollGenerationService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -137,8 +139,53 @@ class PayrollController extends Controller
         $validated = $request->validate([
             'year' => ['required', 'integer', 'between:2020,2100'],
             'month' => ['required', 'integer', 'between:1,12'],
-            'period_number' => ['required', 'integer', Rule::in([1, 2])],
+            'period_number' => ['required', 'integer', Rule::in([1, 2, PayrollPeriod::PERIOD_MONTHLY])],
         ]);
+
+        if ((int) $validated['period_number'] === PayrollPeriod::PERIOD_MONTHLY) {
+            [$periodStart, $periodEnd] = $generationService->periodBounds(
+                (int) $validated['year'],
+                (int) $validated['month'],
+                PayrollPeriod::PERIOD_MONTHLY,
+            );
+            $employeesMissingRate = 0;
+            User::query()
+                ->with([
+                    'salaryRates',
+                    'absensis' => fn ($query) => $query
+                        ->where('status', 'hadir')
+                        ->where('status_approval', 'approved')
+                        ->where('is_mocked', false)
+                        ->whereNull('parent_id')
+                        ->whereNotNull('check_in_at')
+                        ->whereBetween('check_in_at', [$periodStart, $periodEnd])
+                        ->select(['id', 'user_id', 'check_in_at']),
+                ])
+                ->where('employment_type', 'organik')
+                ->where('registration_status', 'approved')
+                ->where('role', 'user')
+                ->chunkById(100, function ($employees) use (&$employeesMissingRate): void {
+                    foreach ($employees as $employee) {
+                        $hasAttendanceWithoutRate = $employee->absensis->contains(
+                            fn ($attendance): bool => ! $employee->salaryRates->contains(
+                                fn ($rate): bool => $rate->effective_at->lte(Carbon::parse($attendance->check_in_at)),
+                            ),
+                        );
+
+                        if ($hasAttendanceWithoutRate) {
+                            $employeesMissingRate++;
+                        }
+                    }
+                });
+
+            if ($employeesMissingRate > 0) {
+                return back()
+                    ->withErrors([
+                        'period_number' => "{$employeesMissingRate} karyawan Bulanan memiliki absensi disetujui tanpa tarif harian yang berlaku pada tanggal kehadiran. Atur tarif pada Data Karyawan sebelum menghitung payroll.",
+                    ])
+                    ->withInput();
+            }
+        }
 
         $previousPeriod = PayrollPeriod::query()
             ->where('year', $validated['year'])
@@ -438,7 +485,9 @@ class PayrollController extends Controller
 
         $response = Excel::download(
             new PayrollSummaryExport($period),
-            sprintf('payroll-%04d-%02d-minggu-%d.xlsx', $period->year, $period->month, $period->period_number),
+            (int) $period->period_number === PayrollPeriod::PERIOD_MONTHLY
+                ? sprintf('payroll-%04d-%02d-bulanan.xlsx', $period->year, $period->month)
+                : sprintf('payroll-%04d-%02d-minggu-%d.xlsx', $period->year, $period->month, $period->period_number),
         );
 
         ActivityLog::log('payroll.summary_exported', "Payroll period ID: {$period->id}", [

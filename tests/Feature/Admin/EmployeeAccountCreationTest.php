@@ -17,6 +17,7 @@ function employeeAccountPayload(array $overrides = []): array
         'departemen' => 'Operasional',
         'employment_type' => 'organik',
         'start_date' => now()->subYear()->toDateString(),
+        'daily_rate' => 120000,
         'work_location' => 'office',
         'nik' => '1234567890123456',
         'bank_name' => 'BCA',
@@ -49,6 +50,9 @@ it('lets HRD create an active employee account and emails temporary credentials'
         ->and(Hash::check('password', $employee->password))->toBeFalse()
         ->and($employee->nik)->toBe('1234567890123456');
     expect($employee->employmentHistories()->sole()->start_date->toDateString())
+        ->toBe(now()->subYear()->toDateString());
+    expect($employee->salaryRates()->sole()->daily_rate)->toBe(120000)
+        ->and($employee->salaryRates()->sole()->effective_at->toDateString())
         ->toBe(now()->subYear()->toDateString());
 
     expect($employee->getRawOriginal('nik'))->not->toBe('1234567890123456')
@@ -179,6 +183,37 @@ it('records the starting freelance rate and adds salary changes without deleting
             'daily_rate' => 160000,
         ])
         ->assertForbidden();
+});
+
+it('allows HRD to set an effective daily rate for an organik employee', function () {
+    $this->travelTo(now()->setTime(10, 30));
+
+    Mail::fake();
+    config(['mail.default' => 'smtp']);
+    $hrd = User::factory()->create(['role' => 'hrd']);
+
+    $this->actingAs($hrd)
+        ->post(route('admin.absensi.approval.employees.store'), employeeAccountPayload([
+            'daily_rate' => 135000,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $employee = User::where('email', 'new.employee@example.com')->firstOrFail();
+    $initialRate = $employee->salaryRates()->sole();
+
+    $this->travelTo(now()->addSecond());
+    $this->post(route('admin.absensi.approval.employees.salary-rates.store', $employee), [
+        'daily_rate' => 150000,
+    ])
+        ->assertRedirect(route('admin.absensi.approval.hrd', ['section' => 'employees']))
+        ->assertSessionHas('success');
+
+    expect($employee->employment_type)->toBe('organik')
+        ->and($employee->salaryRates()->count())->toBe(2)
+        ->and($initialRate->effective_at->toDateString())->toBe(now()->subYear()->toDateString())
+        ->and($employee->dailyRateAt())->toBe(150000)
+        ->and($employee->dailyRateAt($initialRate->effective_at))->toBe(135000);
 });
 
 it('only allows exact HRD role to create accounts and keeps employees out of web admin', function () {
