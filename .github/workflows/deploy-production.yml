@@ -347,6 +347,7 @@ jobs:
             echo "Could not update the mounted production login template."
             exit 1
           fi
+          production_mutated=true
           if ! docker exec "$app_container" grep -Fq 'x-on:click="visible = !visible"' /var/www/html/resources/views/auth/login.blade.php; then
             sudo -n tee "$login_source" < "$login_backup" >/dev/null
             echo "The mounted production login template did not update."
@@ -354,6 +355,7 @@ jobs:
           fi
 
           restore_previous_app() {
+            rollback_attempted=true
             if ! sudo -n tee "$login_source" < "$login_backup" >/dev/null; then
               echo "Rollback could not restore the previous production login template."
               return 1
@@ -374,6 +376,21 @@ jobs:
             return 1
           }
 
+          production_mutated=false
+          rollback_attempted=false
+          deployment_completed=false
+          cleanup_failed_deployment() {
+            result=$?
+            trap - EXIT
+            if [ "$result" -ne 0 ] && [ "$production_mutated" = true ] &&
+              [ "$rollback_attempted" = false ]; then
+              restore_previous_app || true
+            fi
+            rm -f -- "$LOGIN_VIEW_UPLOAD"
+            exit "$result"
+          }
+          trap cleanup_failed_deployment EXIT
+
           if ! "${compose[@]}" up -d --no-deps --no-build app; then
             echo "App replacement failed; restoring the previous image."
             restore_previous_app
@@ -390,7 +407,11 @@ jobs:
               [ "$(docker inspect --format='{{.Image}}' "$running_ids")" = "$release_image_id" ] &&
               curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
               if [ "$migrations_completed" = false ]; then
-                db_ids="$("${compose[@]}" ps --status running -q db)"
+                if ! db_ids="$("${compose[@]}" ps --status running -q db)"; then
+                  echo "Could not identify the database container for the verified app project."
+                  restore_previous_app
+                  exit 1
+                fi
                 if [ "$(printf '%s\n' "$db_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
                   echo "Expected exactly one running database container for the verified app project."
                   restore_previous_app
@@ -407,27 +428,35 @@ jobs:
                 backup_dir="$HOME/releases/followme/database-backups"
                 backup_file="$backup_dir/sistem-absensi-db-${RUN_ID}.sql.gz.enc"
                 backup_tmp="$backup_file.tmp"
-                if [ -L "$backup_dir" ]; then
-                  echo "The protected database backup directory must not be a symbolic link."
+                if sudo -n test -L "$HOME/releases" ||
+                  sudo -n test -L "$HOME/releases/followme" ||
+                  sudo -n test -L "$backup_dir"; then
+                  echo "The protected database backup path must not contain symbolic links."
                   restore_previous_app
                   exit 1
                 fi
-                mkdir -p -- "$backup_dir"
-                if [ -L "$backup_dir" ] ||
-                  [ "$(realpath -m "$backup_dir")" != "$backup_dir" ] ||
-                  [ "$(stat -c '%u' "$backup_dir")" != "$(id -u)" ]; then
-                  echo "The protected database backup directory resolves outside the release path or has unexpected ownership."
+                if ! sudo -n install -d -o "$(id -u)" -g "$(id -g)" -m 0700 -- "$backup_dir"; then
+                  echo "Could not create the protected database backup directory."
                   restore_previous_app
                   exit 1
                 fi
-                chmod 0700 -- "$backup_dir"
+                if [ "$(sudo -n realpath -m "$backup_dir")" != "$backup_dir" ] ||
+                  [ "$(sudo -n stat -c '%u:%g:%a' "$backup_dir")" != "$(id -u):$(id -g):700" ]; then
+                  echo "The protected database backup directory resolves outside the release path or has unexpected ownership or permissions."
+                  restore_previous_app
+                  exit 1
+                fi
                 if [ -e "$backup_file" ] || [ -e "$backup_tmp" ]; then
                   echo "The protected database backup path is unsafe or already exists."
                   restore_previous_app
                   exit 1
                 fi
-                db_data_kb="$(docker exec "$db_id" sh -ec 'du -sk /var/lib/mysql | awk "{print \$1}"')"
-                available_backup_kb="$(df -Pk "$backup_dir" | awk 'NR == 2 {print $4}')"
+                if ! db_data_kb="$(docker exec "$db_id" sh -ec 'du -sk /var/lib/mysql | awk "{print \$1}"')" ||
+                  ! available_backup_kb="$(df -Pk "$backup_dir" | awk 'NR == 2 {print $4}')"; then
+                  echo "Could not verify available space for the encrypted database backup."
+                  restore_previous_app
+                  exit 1
+                fi
                 if [[ ! "$db_data_kb" =~ ^[0-9]+$ ]] ||
                   [[ ! "$available_backup_kb" =~ ^[0-9]+$ ]] ||
                   [ "$available_backup_kb" -lt "$((db_data_kb + 65536))" ]; then
@@ -435,7 +464,11 @@ jobs:
                   restore_previous_app
                   exit 1
                 fi
-                app_key="$(docker exec "$running_ids" printenv APP_KEY)"
+                if ! app_key="$(docker exec "$running_ids" printenv APP_KEY)"; then
+                  echo "Could not obtain the configured application encryption key."
+                  restore_previous_app
+                  exit 1
+                fi
                 if [ -z "$app_key" ] || ! command -v openssl >/dev/null || ! command -v gzip >/dev/null; then
                   echo "A production application key and host encryption utilities are required for a protected pre-migration backup."
                   restore_previous_app
@@ -459,7 +492,12 @@ jobs:
                   restore_previous_app
                   exit 1
                 fi
-                chmod 0600 -- "$backup_tmp"
+                if ! chmod 0600 -- "$backup_tmp"; then
+                  echo "Could not restrict permissions on the encrypted database backup."
+                  rm -f -- "$backup_tmp"
+                  restore_previous_app
+                  exit 1
+                fi
                 if [ "$(stat -c '%s' "$backup_tmp")" -lt 1024 ] ||
                   ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass fd:3 -in "$backup_tmp" 3<<<"$app_key" | gzip -t; then
                   echo "Encrypted pre-migration database backup failed integrity verification; restoring the previous app image."
@@ -467,7 +505,11 @@ jobs:
                   restore_previous_app
                   exit 1
                 fi
-                mv -- "$backup_tmp" "$backup_file"
+                if ! mv -- "$backup_tmp" "$backup_file"; then
+                  echo "Could not finalize the encrypted database backup."
+                  restore_previous_app
+                  exit 1
+                fi
                 echo "Verified encrypted pre-migration database backup at $backup_file."
                 if ! docker exec "$running_ids" php artisan migrate --force; then
                   echo "Face enrollment migration failed; restoring the previous app image."
@@ -486,6 +528,7 @@ jobs:
               if grep -Fq 'x-on:click="visible = !visible"' <<< "$login_page"; then
                 echo "Sistem Absensi release, login toggle, database migration, and face API route are healthy. Previous image retained as $rollback_tag."
                 echo "Previous login template retained at $login_backup."
+                deployment_completed=true
                 exit 0
               fi
             fi
