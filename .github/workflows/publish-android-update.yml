@@ -180,13 +180,18 @@ jobs:
           backup="$rollback_dir/followme-latest.apk-$RUN_ID"
           staged="$apk_path.tmp-$RUN_ID"
           backup_created=0
+          backup_on_same_device=0
 
           cleanup() {
             result=$?
             trap - EXIT
             sudo -n rm -f -- "$staged" "$APK_TMP"
             if [ "$result" -ne 0 ] && [ "$backup_created" -eq 1 ]; then
-              sudo -n cp -p -- "$backup" "$apk_path"
+              if [ "$backup_on_same_device" -eq 1 ]; then
+                sudo -n mv -f -- "$backup" "$apk_path"
+              else
+                sudo -n cp -p -- "$backup" "$apk_path"
+              fi
               echo "Restored the previous signed APK."
             fi
             exit "$result"
@@ -221,29 +226,39 @@ jobs:
           previous_apk_size="$(sudo -n stat -c '%s' "$apk_path")"
           read -r apk_device available_apk_kb <<< "$(df -Pk "$apk_dir" | awk 'NR == 2 {print $1, $4}')"
           read -r rollback_device available_rollback_kb <<< "$(df -Pk "$rollback_dir" | awk 'NR == 2 {print $1, $4}')"
-          if [ "$apk_device" = "$rollback_device" ]; then
-            required_kb=$(((apk_size + previous_apk_size + 16777216 + 1023) / 1024))
-            if [ "$available_apk_kb" -lt "$required_kb" ]; then
-              echo "Insufficient disk space to stage the signed APK and keep its rollback copy."
-              exit 1
-            fi
+          read -r apk_tmp_device _ <<< "$(df -Pk "$APK_TMP" | awk 'NR == 2 {print $1, $4}')"
+
+          required_apk_kb=$(((16777216 + 1023) / 1024))
+          required_rollback_kb=$required_apk_kb
+          if [ "$apk_tmp_device" != "$apk_device" ]; then
+            required_apk_kb=$((required_apk_kb + (apk_size + 1023) / 1024))
+          fi
+          if [ "$apk_device" != "$rollback_device" ]; then
+            required_rollback_kb=$((required_rollback_kb + (previous_apk_size + 1023) / 1024))
           else
-            required_apk_kb=$(((apk_size + 16777216 + 1023) / 1024))
-            required_rollback_kb=$(((previous_apk_size + 16777216 + 1023) / 1024))
-            if [ "$available_apk_kb" -lt "$required_apk_kb" ] ||
-               [ "$available_rollback_kb" -lt "$required_rollback_kb" ]; then
-              echo "Insufficient disk space to stage the signed APK and keep its rollback copy."
-              exit 1
-            fi
+            backup_on_same_device=1
+          fi
+          if [ "$available_apk_kb" -lt "$required_apk_kb" ] ||
+             [ "$available_rollback_kb" -lt "$required_rollback_kb" ]; then
+            echo "Insufficient disk space to stage the signed APK and keep its rollback copy."
+            exit 1
           fi
 
-          sudo -n cp -p -- "$apk_path" "$backup"
-          backup_created=1
-          sudo -n install -m 0600 -- "$APK_TMP" "$staged"
+          if [ "$apk_tmp_device" = "$apk_device" ]; then
+            sudo -n mv -- "$APK_TMP" "$staged"
+          else
+            sudo -n install -m 0600 -- "$APK_TMP" "$staged"
+          fi
           if [ "$(sudo -n sha256sum "$staged" | awk '{print $1}')" != "$APK_SHA256" ]; then
             echo "Staged APK checksum did not match."
             exit 1
           fi
+          if [ "$backup_on_same_device" -eq 1 ]; then
+            sudo -n mv -- "$apk_path" "$backup"
+          else
+            sudo -n cp -p -- "$apk_path" "$backup"
+          fi
+          backup_created=1
           sudo -n chmod 0644 -- "$staged"
           sudo -n mv -- "$staged" "$apk_path"
           if [ "$(sudo -n sha256sum "$apk_path" | awk '{print $1}')" != "$APK_SHA256" ]; then
@@ -410,6 +425,10 @@ jobs:
             echo "The verified APK mount or rollback copy is unavailable."
             exit 1
           fi
-          sudo -n cp -p -- "$backup" "$apk_path"
+          if [ "$(sudo -n stat -c '%d' "$backup")" = "$(sudo -n stat -c '%d' "$apk_path")" ]; then
+            sudo -n mv -f -- "$backup" "$apk_path"
+          else
+            sudo -n cp -p -- "$backup" "$apk_path"
+          fi
           echo "Previous signed APK restored."
           REMOTE
