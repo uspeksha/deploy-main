@@ -2,7 +2,7 @@
 
 ## Alur dan data
 
-- Karyawan memulai pendaftaran dari halaman Absensi Masuk atau Absensi Pulang. Aplikasi meminta persetujuan eksplisit sebelum kamera dibuka dan sebelum selfie dikirim.
+- Karyawan membuka pendaftaran melalui akses cepat **Verifikasi wajah** di Beranda; tautan yang sama juga tersedia dari halaman Absensi Masuk dan Absensi Pulang. Aplikasi meminta persetujuan eksplisit sebelum kamera dibuka dan sebelum selfie dikirim.
 - Server Sistem Absensi mengekstrak embedding dari selfie. Selfie pendaftaran dan embedding sementara disimpan terenkripsi menggunakan `APP_KEY` sampai HR menyetujui atau menolak.
 - HRD meninjau selfie pada halaman **Verifikasi Wajah**. Setelah keputusan, selfie dihapus. Penolakan juga menghapus embedding.
 - Pendaftaran yang tidak ditinjau selama 7 hari kedaluwarsa dan menghapus selfie serta embedding. Pekerjaan pembersihan dijalankan lewat Laravel Scheduler; API status dan halaman HR juga membersihkan data kedaluwarsa.
