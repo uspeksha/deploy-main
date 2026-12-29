@@ -241,7 +241,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes \
             "$PRODUCTION_USER@$PRODUCTION_HOST" \
-            "RELEASE_IMAGE=$RELEASE_IMAGE ROLLBACK_TAG=$ROLLBACK_TAG LOGIN_VIEW_UPLOAD=$LOGIN_VIEW_UPLOAD bash -se" <<'REMOTE'
+            "RELEASE_IMAGE=$RELEASE_IMAGE ROLLBACK_TAG=$ROLLBACK_TAG LOGIN_VIEW_UPLOAD=$LOGIN_VIEW_UPLOAD RUN_ID=${GITHUB_RUN_ID} bash -se" <<'REMOTE'
           set -Eeuo pipefail
 
           if [[ ! "$RELEASE_IMAGE" =~ ^deploy-main:release-[a-f0-9]+$ ]]; then
@@ -390,11 +390,85 @@ jobs:
               [ "$(docker inspect --format='{{.Image}}' "$running_ids")" = "$release_image_id" ] &&
               curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8081/up >/dev/null; then
               if [ "$migrations_completed" = false ]; then
-                if ! docker exec "$running_ids" php artisan backup:run --only-db; then
-                  echo "Pre-migration database backup failed; restoring the previous app image."
+                db_ids="$("${compose[@]}" ps --status running -q db)"
+                if [ "$(printf '%s\n' "$db_ids" | sed '/^$/d' | wc -l | tr -d '[:space:]')" != "1" ]; then
+                  echo "Expected exactly one running database container for the verified app project."
                   restore_previous_app
                   exit 1
                 fi
+                db_id="$db_ids"
+                if [ "$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.project" }}' "$db_id")" != "followme-app" ] ||
+                  [ "$(docker inspect --format='{{ index .Config.Labels "com.docker.compose.service" }}' "$db_id")" != "db" ]; then
+                  echo "The database container does not match the verified Sistem Absensi Compose project."
+                  restore_previous_app
+                  exit 1
+                fi
+
+                backup_dir="$HOME/releases/followme/database-backups"
+                backup_file="$backup_dir/sistem-absensi-db-${RUN_ID}.sql.gz.enc"
+                backup_tmp="$backup_file.tmp"
+                if [ -L "$backup_dir" ]; then
+                  echo "The protected database backup directory must not be a symbolic link."
+                  restore_previous_app
+                  exit 1
+                fi
+                mkdir -p -- "$backup_dir"
+                if [ -L "$backup_dir" ] ||
+                  [ "$(realpath -m "$backup_dir")" != "$backup_dir" ] ||
+                  [ "$(stat -c '%u' "$backup_dir")" != "$(id -u)" ]; then
+                  echo "The protected database backup directory resolves outside the release path or has unexpected ownership."
+                  restore_previous_app
+                  exit 1
+                fi
+                chmod 0700 -- "$backup_dir"
+                if [ -e "$backup_file" ] || [ -e "$backup_tmp" ]; then
+                  echo "The protected database backup path is unsafe or already exists."
+                  restore_previous_app
+                  exit 1
+                fi
+                db_data_kb="$(docker exec "$db_id" sh -ec 'du -sk /var/lib/mysql | awk "{print \$1}"')"
+                available_backup_kb="$(df -Pk "$backup_dir" | awk 'NR == 2 {print $4}')"
+                if [[ ! "$db_data_kb" =~ ^[0-9]+$ ]] ||
+                  [[ ! "$available_backup_kb" =~ ^[0-9]+$ ]] ||
+                  [ "$available_backup_kb" -lt "$((db_data_kb + 65536))" ]; then
+                  echo "Insufficient or unverifiable disk space for the encrypted database backup."
+                  restore_previous_app
+                  exit 1
+                fi
+                app_key="$(docker exec "$running_ids" printenv APP_KEY)"
+                if [ -z "$app_key" ] || ! command -v openssl >/dev/null || ! command -v gzip >/dev/null; then
+                  echo "A production application key and host encryption utilities are required for a protected pre-migration backup."
+                  restore_previous_app
+                  exit 1
+                fi
+                if ! docker exec "$db_id" sh -ec '
+                  test -n "${MARIADB_DATABASE:-}" &&
+                    test -n "${MARIADB_USER:-}" &&
+                    test -n "${MARIADB_PASSWORD:-}"
+                  exec mariadb-dump \
+                    --user="$MARIADB_USER" \
+                    --password="$MARIADB_PASSWORD" \
+                    --single-transaction \
+                    --routines \
+                    --triggers \
+                    --events \
+                    --databases "$MARIADB_DATABASE"
+                ' | gzip -c | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass fd:3 3<<<"$app_key" > "$backup_tmp"; then
+                  echo "Encrypted pre-migration database dump failed; restoring the previous app image."
+                  rm -f -- "$backup_tmp"
+                  restore_previous_app
+                  exit 1
+                fi
+                chmod 0600 -- "$backup_tmp"
+                if [ "$(stat -c '%s' "$backup_tmp")" -lt 1024 ] ||
+                  ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass fd:3 -in "$backup_tmp" 3<<<"$app_key" | gzip -t; then
+                  echo "Encrypted pre-migration database backup failed integrity verification; restoring the previous app image."
+                  rm -f -- "$backup_tmp"
+                  restore_previous_app
+                  exit 1
+                fi
+                mv -- "$backup_tmp" "$backup_file"
+                echo "Verified encrypted pre-migration database backup at $backup_file."
                 if ! docker exec "$running_ids" php artisan migrate --force; then
                   echo "Face enrollment migration failed; restoring the previous app image."
                   restore_previous_app
